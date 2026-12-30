@@ -50,8 +50,13 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 - Default cadence (Eastern): every day of the season, every 3 hours from 08:00 to 20:00 and hourly on Sunday. The season runs from 7 days before its first game to 3 days after its last. Outside it, log a no-op unless `--force` is passed.
 - A run is `success`, `partial` (a source failed, but saved data was scored), `failed` (nothing was scored) or `skipped`. Exit codes: 0 for success and skipped, 2 for partial, 1 for failed.
 
+**Dashboard**
+- Confidence tiers use the probability of the pick: Confident from 0.58 (the bucket the backtest reports), Lean from 0.53, else Toss-up.
+- Only games that have not kicked off can be priced. Past games show their frozen prediction or none, because the model has seen most past seasons.
+- "Refresh now" runs `wr-props run --force` in a separate process. The dashboard cannot tell whether the scheduled task exists; it shows "Out of date" after 24 hours without an update.
+
 **DuckDB**
-- A writer locks the file against other processes. Keep connections short, open the dashboard read-only, and retry on lock.
+- A writer locks the file against other processes. Keep connections short, and retry on lock. The dashboard reads read-only and opens a writing connection only to save lines; a lock in `app/queries.py` keeps the two apart, because DuckDB refuses both at once in one process.
 
 ## Tables
 `games`, `players`, `player_games`, `team_games`, `weekly_rosters`, `injuries`, `reception_lines` (per SPEC, keyed also by `book_or_source`), `features`, `predictions`, `graded_outcomes`, `runs` (timestamp, sources, status, row counts, warnings, error).

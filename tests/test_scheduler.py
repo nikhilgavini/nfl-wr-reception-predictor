@@ -4,10 +4,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import polars as pl
 import pytest
 
+from conftest import StubModel
 from test_ingest import FUTURE, FakeNflverse, player_row, query, roster_row, schedule_row
 from test_ingest import snap_row as snap
 from test_ingest import stats_row as stats
@@ -26,29 +26,6 @@ KICKOFF = datetime(2025, 1, 5, 18)
 BEFORE = KICKOFF - timedelta(hours=3)
 AFTER = KICKOFF + timedelta(hours=6)
 HEADER = "season,week,player,line,team,player_id,book_or_source\n"
-
-
-class StubModel:
-    """P(over) = 0.9 at a line of 0.5, falling by 0.1 for each catch."""
-
-    metadata = {"model": "stub", "trained_at": "2024-08-01T00:00:00Z", "target_season": 2024}
-
-    def predict(self, rows: pl.DataFrame) -> np.ndarray:
-        return np.asarray(0.95 - rows["line"].to_numpy() / 10)
-
-
-@pytest.fixture
-def source(monkeypatch: pytest.MonkeyPatch) -> FakeNflverse:
-    monkeypatch.setattr("wr_props.models.scoring.load_model", lambda _: StubModel())
-    return FakeNflverse()
-
-
-@pytest.fixture
-def data(source: FakeNflverse, tmp_path: Path) -> Path:
-    """A database with features for star and blank, who both play in FUTURE."""
-    run_ingest([2024], tmp_path, source)
-    run_features(tmp_path)
-    return tmp_path
 
 
 def add_lines(data: Path, *rows: str, now: datetime = BEFORE) -> store.RunRecord:

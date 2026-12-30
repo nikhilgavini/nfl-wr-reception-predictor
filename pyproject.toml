@@ -28,24 +28,26 @@ packages = ["src/wr_props"]
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "app", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.mypy]
-files = ["src", "tests"]
+files = ["src", "app", "tests"]
+mypy_path = ["src", "app"]
 python_version = "3.11"
 disallow_untyped_defs = true
 warn_unused_ignores = true
 warn_return_any = true
 
 [[tool.mypy.overrides]]
-module = ["joblib.*", "scipy.*", "sklearn.*"]
+module = ["joblib.*", "plotly.*", "scipy.*", "sklearn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["app"]
 addopts = "--strict-markers"
 
 [dependency-groups]

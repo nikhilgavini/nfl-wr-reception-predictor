@@ -2,16 +2,16 @@
 
 Will a wide receiver finish over or under a given number of catches this week? This project estimates the probability from public NFL data and shows the history behind it in a dashboard.
 
-> **Status: early development.** You can download the data with `wr-props ingest`, build model inputs with `wr-props features`, train the models with `wr-props train`, and make and grade weekly predictions with `wr-props run`. The dashboard does not exist yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
+> **Status: early development.** The full pipeline and the dashboard work on your own computer. Automated checks and a final model comparison are still to come. See [docs/STATUS.md](docs/STATUS.md) for current progress.
 
-## What it will do
+## What it does
 
 - **Pick a receiver** and see their upcoming matchup, recent games and target share.
 - **Enter a reception line**, such as 4.5, and get the estimated chance of going over or under it.
 - **Stay current** by refreshing data and predictions every day during the season.
 - **Keep score** by grading past predictions against actual results.
 
-## How it will work
+## How it works
 
 1. Download player stats, schedules and rosters from [nflverse](https://github.com/nflverse) using `nflreadpy`.
 2. Summarize each receiver's recent form, role in the offense and opponent, using only information available before kickoff.
@@ -48,6 +48,23 @@ Then test the models on past seasons and save the best one to `models/`. The rep
 uv run wr-props train
 ```
 
+## Dashboard
+
+Download the data, build the features and train a model first (see above). Then, from the project folder:
+
+```
+uv run streamlit run app/dashboard.py
+```
+
+It opens at `http://localhost:8501` and can only be reached from your own computer.
+
+- **Receiver** shows the matchup, the estimate and recent games. Pick a season and week, then filter by team or kickoff.
+- **Try a line** to get an estimate without saving anything. **Save line** makes it the one that is graded after the game. Saved lines take priority over imported ones and lock at kickoff.
+- **Confidence** is "Confident" from 58%, "Lean" from 53% and "Toss-up" below that.
+- **Edge vs. baseline** compares the estimate with the receiver's own recent hit rate, not with a sportsbook.
+- **Refresh now** does the same as `wr-props run --force`.
+- **Track record** lists graded predictions with their hit rate, Brier score and log loss.
+
 ## Weekly predictions
 
 `run` downloads the current season, updates the features, scores every active receiver's next game and grades finished games. In the off-season it does nothing unless you add `--force`:
@@ -56,7 +73,7 @@ uv run wr-props train
 uv run wr-props run
 ```
 
-To get probabilities, import lines from a CSV file and score again:
+To get probabilities, enter lines in the dashboard, or import them from a CSV file and score again:
 
 ```
 uv run wr-props lines my_lines.csv

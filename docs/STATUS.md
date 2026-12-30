@@ -3,8 +3,8 @@
 _Last updated: 2026-12-30. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** 5, Dashboard (not started)
-- **Next action:** build `app/` on the `predictions`, `graded_outcomes` and `runs` tables. Save typed lines with source `manual`; price what-if lines with `price` in `models/scoring.py`
+- **Current phase:** 6, Hardening (not started)
+- **Next action:** add CI for tests, lint and types, then compare the two models (see the first open question)
 - **For the user:** run `scripts/setup_schedule.ps1` to turn on scheduled updates. The task is not registered yet
 
 ## Phases
@@ -15,7 +15,7 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 - [x] 2. Features
 - [x] 3. Models
 - [x] 4. Score + schedule
-- [ ] 5. Dashboard
+- [x] 5. Dashboard
 - [ ] 6. Hardening
 
 ## Open questions and known issues
@@ -35,6 +35,12 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
   ```
 
 ## Session log
+
+### 2026-12-30: Phase 5, Dashboard
+- Added `app/` (`dashboard.py`, `queries.py`, `charts.py`), `.streamlit/config.toml` (local access only) and `save_manual_line` in `ingest/lines.py`. Start it with `uv run streamlit run app/dashboard.py`.
+- Feature formulas and models did not change, so the backtest was not re-run.
+- Checked in Chrome on a scratch copy of the real database, in light and dark mode: switching WR took under 1 s, the first page after a server start 8 s, and a real refresh 9 s. Saving a line priced the prediction. The track record was viewed with made-up Week 16 grades. The real database was not written to, so `reception_lines` is still empty.
+- Checks: `pytest` (137 passed), `ruff check .`, `ruff format` and `mypy` pass on Python 3.12. CSV upload and line removal were tested only through Streamlit's test harness, not in Chrome.
 
 ### 2026-12-30: Daily schedule
 - At the user's request, scheduled runs now cover every day of the season instead of Thursday to Monday, so Wednesday games are included. Removed the `--window` option and updated the spec, plan, tech stack and `AGENTS.md`.

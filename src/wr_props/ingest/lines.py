@@ -1,4 +1,4 @@
-"""Import reception lines from a CSV file into ``reception_lines``.
+"""Save reception lines, from a CSV file or typed by hand, into ``reception_lines``.
 
 A bad row never blocks the good ones: it is skipped and named in the run's warnings.
 """
@@ -151,5 +151,50 @@ def import_lines(data_dir: Path, path: Path, now: datetime | None = None) -> sto
                 counts = store.upsert(con, "reception_lines", lines)
                 run.row_counts["reception_lines"] = counts | {"skipped": len(rows) - lines.height}
                 run.status = "partial" if run.warnings else "success"
+                store.record_run(con, run, store.utc_now())
+    return run
+
+
+def save_manual_line(
+    data_dir: Path, game_id: str, player_id: str, line: float | None, now: datetime | None = None
+) -> store.RunRecord:
+    """Save a line typed by the user, or remove the saved one if ``line`` is None. Logs the run.
+
+    Like imported lines, it is refused once the game has kicked off.
+    """
+    db_path = data_dir / store.DB_FILENAME
+    run = store.RunRecord("lines", now or store.utc_now(), [], sources={"lines": MANUAL_SOURCE})
+    with store.log_failure(db_path, run):
+        if line is not None:
+            line = parse_line(str(line))
+        with store.connect(db_path) as con:
+            # Waiting for the lock takes time, so check the clock again here.
+            run.run_timestamp = now or store.utc_now()
+            found = [
+                g
+                for g in _open_games(con, run.run_timestamp)
+                if (g["game_id"], g["player_id"]) == (game_id, player_id)
+            ]
+            if not found:
+                raise ValueError("this WR has no game still to start, so the line cannot change")
+            key = {c: found[0][c] for c in ("season", "week", "game_id", "player_id")}
+            run.seasons = [key["season"]]
+            with store.transaction(con):
+                if line is None:
+                    removed = con.execute(
+                        "DELETE FROM reception_lines WHERE game_id = ? AND player_id = ? "
+                        "AND book_or_source = ? RETURNING 1",
+                        [game_id, player_id, MANUAL_SOURCE],
+                    ).fetchall()
+                    run.row_counts["reception_lines"] = {"removed": len(removed)}
+                else:
+                    values = {
+                        "line": line,
+                        "book_or_source": MANUAL_SOURCE,
+                        "fetched_at": run.run_timestamp,
+                    }
+                    row = pl.DataFrame([key | values], schema=LINE_SCHEMA)
+                    run.row_counts["reception_lines"] = store.upsert(con, "reception_lines", row)
+                run.status = "success"
                 store.record_run(con, run, store.utc_now())
     return run
