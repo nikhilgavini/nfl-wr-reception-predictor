@@ -1,0 +1,216 @@
+"""DuckDB schema, connections, upserts and the run log.
+
+All timestamps are naive UTC. Tables for features, predictions and graded outcomes are
+added by the phases that define their columns.
+"""
+
+import json
+import time
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
+
+import duckdb
+import polars as pl
+
+DB_FILENAME = "wr_props.duckdb"
+
+# spread_line follows nflverse: positive means the home team is favored.
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS games (
+    season INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    game_id VARCHAR PRIMARY KEY,
+    game_type VARCHAR NOT NULL,
+    kickoff_utc TIMESTAMP NOT NULL,
+    home_team VARCHAR NOT NULL,
+    away_team VARCHAR NOT NULL,
+    home_score INTEGER,
+    away_score INTEGER,
+    neutral_site BOOLEAN NOT NULL,
+    home_rest INTEGER,
+    away_rest INTEGER,
+    spread_line DOUBLE,
+    total_line DOUBLE,
+    source VARCHAR NOT NULL,
+    run_timestamp TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS players (
+    player_id VARCHAR PRIMARY KEY,
+    pfr_id VARCHAR,
+    name VARCHAR NOT NULL,
+    position VARCHAR NOT NULL,
+    latest_team VARCHAR,
+    status VARCHAR,
+    rookie_season INTEGER,
+    last_season INTEGER,
+    source VARCHAR NOT NULL,
+    run_timestamp TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS player_games (
+    season INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    game_id VARCHAR NOT NULL,
+    player_id VARCHAR NOT NULL,
+    team VARCHAR NOT NULL,
+    opponent VARCHAR NOT NULL,
+    targets INTEGER NOT NULL,
+    receptions INTEGER NOT NULL,
+    receiving_yards INTEGER NOT NULL,
+    receiving_air_yards INTEGER NOT NULL,
+    receiving_tds INTEGER NOT NULL,
+    target_share DOUBLE,
+    air_yards_share DOUBLE,
+    offense_snaps INTEGER,
+    offense_pct DOUBLE,
+    has_stat_row BOOLEAN NOT NULL,
+    source VARCHAR NOT NULL,
+    run_timestamp TIMESTAMP NOT NULL,
+    PRIMARY KEY (season, week, game_id, player_id)
+);
+CREATE TABLE IF NOT EXISTS reception_lines (
+    season INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    game_id VARCHAR NOT NULL,
+    player_id VARCHAR NOT NULL,
+    line DOUBLE NOT NULL,
+    book_or_source VARCHAR NOT NULL,
+    fetched_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (season, week, game_id, player_id, book_or_source)
+);
+CREATE TABLE IF NOT EXISTS runs (
+    run_id VARCHAR PRIMARY KEY,
+    kind VARCHAR NOT NULL,
+    run_timestamp TIMESTAMP NOT NULL,
+    finished_at TIMESTAMP NOT NULL,
+    status VARCHAR NOT NULL,
+    seasons INTEGER[] NOT NULL,
+    sources JSON NOT NULL,
+    row_counts JSON NOT NULL,
+    warnings JSON NOT NULL,
+    error VARCHAR
+);
+"""
+
+KEYS = {
+    "games": ("game_id",),
+    "players": ("player_id",),
+    "player_games": ("season", "week", "game_id", "player_id"),
+}
+
+
+@dataclass
+class RunRecord:
+    """One row of the ``runs`` table."""
+
+    kind: str
+    run_timestamp: datetime
+    seasons: list[int]
+    status: str = "failed"
+    sources: dict[str, str] = field(default_factory=dict)
+    row_counts: dict[str, dict[str, int]] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    error: str | None = None
+
+
+@contextmanager
+def connect(
+    path: Path, *, read_only: bool = False, attempts: int = 5, delay: float = 1.0
+) -> Iterator[duckdb.DuckDBPyConnection]:
+    """Open the database, waiting briefly if another process holds the lock."""
+    if not read_only:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1, attempts + 1):
+        try:
+            con = duckdb.connect(str(path), read_only=read_only)
+            break
+        except duckdb.IOException:
+            missing = read_only and not path.exists()
+            if missing or attempt == attempts:
+                raise
+            time.sleep(delay)
+    try:
+        if not read_only:
+            con.execute(SCHEMA)
+        yield con
+    finally:
+        con.close()
+
+
+@contextmanager
+def transaction(con: duckdb.DuckDBPyConnection) -> Iterator[None]:
+    """Commit on success and roll everything back on any error."""
+    con.execute("BEGIN")
+    try:
+        yield
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    con.execute("COMMIT")
+
+
+def count_rows(con: duckdb.DuckDBPyConnection, table: str) -> int:
+    """Return the number of rows in ``table``."""
+    # fetchall, not fetchone: DuckDB blocks the connection until a result is used up.
+    return int(con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0])
+
+
+def upsert(con: duckdb.DuckDBPyConnection, table: str, rows: pl.DataFrame) -> dict[str, int]:
+    """Insert or update ``rows`` by the table's key. Returns received and added counts."""
+    keys = KEYS[table]
+    columns = ", ".join(rows.columns)
+    updates = ", ".join(f"{c} = excluded.{c}" for c in rows.columns if c not in keys)
+    before = count_rows(con, table)
+    con.register("incoming", rows)
+    try:
+        con.execute(
+            f"INSERT INTO {table} ({columns}) SELECT {columns} FROM incoming "
+            f"ON CONFLICT ({', '.join(keys)}) DO UPDATE SET {updates}"
+        )
+    finally:
+        con.unregister("incoming")
+    return {"received": rows.height, "added": count_rows(con, table) - before}
+
+
+def remove_stale_player_games(
+    con: duckdb.DuckDBPyConnection, rows: pl.DataFrame, game_ids: Sequence[str]
+) -> int:
+    """Delete rows of ``game_ids`` that a source correction removed. Returns the count.
+
+    Pass only games that every source covers, so missing data never deletes good rows.
+    """
+    before = count_rows(con, "player_games")
+    con.register("incoming", rows.select("game_id", "player_id"))
+    con.register("covered", pl.DataFrame({"game_id": list(game_ids)}, schema={"game_id": pl.Utf8}))
+    try:
+        con.execute(
+            "DELETE FROM player_games WHERE game_id IN (SELECT game_id FROM covered) "
+            "AND NOT EXISTS (SELECT 1 FROM incoming i WHERE i.game_id = player_games.game_id "
+            "AND i.player_id = player_games.player_id)"
+        )
+    finally:
+        con.unregister("incoming")
+        con.unregister("covered")
+    return before - count_rows(con, "player_games")
+
+
+def record_run(con: duckdb.DuckDBPyConnection, run: RunRecord, finished_at: datetime) -> None:
+    """Append ``run`` to the run log."""
+    con.execute(
+        "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            str(uuid4()),
+            run.kind,
+            run.run_timestamp,
+            finished_at,
+            run.status,
+            run.seasons,
+            json.dumps(run.sources),
+            json.dumps(run.row_counts),
+            json.dumps(run.warnings),
+            run.error,
+        ],
+    )
