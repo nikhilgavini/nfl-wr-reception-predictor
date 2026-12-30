@@ -3,8 +3,8 @@
 _Last updated: 2026-12-30. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** 3, Models (not started)
-- **Next action:** build the training grid and time-aware splits in `models/` from `features` (labels come from `player_games`)
+- **Current phase:** 4, Score + schedule (not started)
+- **Next action:** define the `predictions` table and score upcoming WRs with `load_model("models").predict(rows)`; import lines from CSV
 
 ## Phases
 See [PLAN.md](PLAN.md) for scope and completion criteria.
@@ -12,14 +12,15 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 - [x] 0. Scaffold
 - [x] 1. Ingest + DB
 - [x] 2. Features
-- [ ] 3. Models
+- [x] 3. Models
 - [ ] 4. Score + schedule
 - [ ] 5. Dashboard
 - [ ] 6. Hardening
 
 ## Open questions and known issues
-- Features were chosen using 2016-2022 only. Report 2023 onward separately in the Phase 3 backtest: those are the clean test seasons.
-- Phase 3 should re-test the five-game window, standard deviations and opponent features; none showed a measurable gain ([features.md](features.md)).
+- Boosted trees are the saved model, but logistic regression did better on clean-season lines of 2.5 and up. Decide in Phase 6; the clean seasons have now been looked at, so later choices need fresh games to confirm them ([models.md](models.md)).
+- The models leave out the five-game averages the spec lists, because they made predictions worse. The columns are still in `features`.
+- Retrain once a new season has games: a model is fitted for one target season, stored in `metadata.json`.
 - Upcoming rows cover WRs listed as active (`ACT`) on a current roster. In Week 16 that would have missed 9 of 154 WRs who played, all listed as practice squad. Phase 4 should use weekly rosters.
 - A database created before Phase 2 needs one more `wr-props ingest --seasons 2016-2026` to fill `team_games`.
 - WR means the player's *current* primary nflverse position. About 300 past games (1%) where snap counts list the player as WR but nflverse says TE, RB or CB are left out.
@@ -32,6 +33,13 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
   ```
 
 ## Session log
+
+### 2026-12-30: Phase 3, Models
+- Added the synthetic line grid, walk-forward splits, logistic and boosted models with sigmoid calibration, baselines, the release gate, saved models with a column manifest, `wr-props backtest` and `wr-props train`.
+- Added a direct `scipy` dependency (already installed through scikit-learn).
+- Tested feature groups and line ranges on 2019-2022 (`scripts/ablate_models.py`) and removed the five-game averages from the models. Reasons and full results are in [models.md](models.md).
+- Backtest over 2019-2026 (21,288 games): both models beat all baselines. On the clean seasons the saved boosted model has log loss 0.6416 against 0.6769 for the best baseline.
+- Checks: two training runs gave identical metrics and identical predictions for the 170 Week 17 rows; P(over) never rose with the line in any test game; `reception_lines` is still empty; `pytest` (59 passed), `ruff check .`, `ruff format --check .` and `mypy` pass on Python 3.12.
 
 ### 2026-12-30: Phase 2, Features
 - Added `team_games` to ingest, one feature builder for past and upcoming games, the `features` table and `wr-props features`.

@@ -1,6 +1,6 @@
 # Features: what we tested, kept and rejected
 
-The model sees 44 numbers about a wide receiver (WR), their team and their opponent before each game. This page explains how they were chosen. The code is in `src/wr_props/features/`.
+The `features` table holds 44 numbers about a wide receiver (WR), their team and their opponent before each game. The models use 31 of them. This page explains how they were chosen. The code is in `src/wr_props/features/`.
 
 ## Summary
 
@@ -19,7 +19,7 @@ The model sees 44 numbers about a wide receiver (WR), their team and their oppon
 - **Rule for additions:** a clear gain, about three standard errors or more, in at least one model. With this many comparisons, a two-standard-error result can easily be luck.
 - **Rule for planned features:** keep them unless they clearly hurt. Phase 3 can remove them after a full backtest.
 
-These tests predict reception counts, not over/under outcomes. Phase 3 has to confirm the choices on over/under probabilities.
+These tests predict reception counts, not over/under outcomes. Phase 3 repeated them on over/under probabilities; see [models.md](models.md).
 
 ## Kept features
 
@@ -39,7 +39,7 @@ Windows: `l1`, `l3`, `l5` and `l10` are the last 1, 3, 5 and 10 games *played*, 
 | Snap share | `snap_share` `_l3`, `_l5`, `_season` | Stands in for routes run, which nflverse does not update during the season. | +1.3 ± 1.4 | +3.2 ± 1.3 |
 | Air-yards share | `air_yards_share` `_l3`, `_l5`, `_season` | Separates deep threats from short-area receivers. | +1.2 ± 0.9 | +1.3 ± 1.0 |
 | Catch rate | `catch_rate` `_l3`, `_l5`, `_season` | Turns targets into catches. The linear model needs it; trees do not. | -0.1 ± 1.3 | +12.5 ± 2.1 |
-| Volatility | `receptions_sd`, `targets_sd` `_l3`, `_l5`, `_season` | No help predicting the average, but over/under chances also depend on spread. Required by the spec; re-test in Phase 3. | +0.1 ± 1.3 | +0.6 ± 1.4 |
+| Volatility | `receptions_sd`, `targets_sd` `_l3`, `_l5`, `_season` | No help predicting the average, but over/under chances also depend on spread. Required by the spec; still inconclusive in Phase 3. | +0.1 ± 1.3 | +0.6 ± 1.4 |
 | Opponent vs. WRs | `opp_wr_targets`, `opp_wr_receptions` `_l5`, `_season` | Required by the spec. No measurable gain. | 0.0 ± 1.4 | +0.3 ± 0.8 |
 | Opponent pass attempts faced | `opp_pass_attempts` `_l5`, `_season` | Required by the spec. No measurable gain. | -0.4 ± 1.0 | -0.3 ± 0.3 |
 
@@ -55,7 +55,7 @@ Whole sets, for comparison:
 | Remove every `l5` column | -5.4 ± 2.9 | -1.6 ± 2.9 |
 | Use only average receptions over the last 5 games | +103.2 ± 9.2 | +218.6 ± 11.7 |
 
-The five-game window may be redundant now that `l3`, `l10` and `season` surround it. It stays because the spec requires it and the result is not conclusive, but it is the first thing to try removing in Phase 3.
+The five-game window looked redundant here now that `l3`, `l10` and `season` surround it. Phase 3 confirmed that it makes over/under predictions worse, so the models no longer use the `_l5` columns ([models.md](models.md)). They stay in the `features` table for the dashboard.
 
 ## Tested and rejected
 
@@ -99,12 +99,12 @@ Here the numbers show the change from **adding** the group. None met the rule fo
 - **Only earlier games count.** Each value comes from the latest game that kicked off strictly before the target game. Past and upcoming games use the same code.
 - **Rates are pooled.** Catch rate is total catches divided by total targets, not an average of game percentages. A 10-target game therefore counts more than a 1-target game. Shares work the same way.
 - **Air-yards share divides by the team's passing air yards**, matching nflverse. Adding up the receivers' air yards gives a different total in most games since 2019.
-- **Unknown means empty, never zero.** A debut has no averages, a season opener has no `season` values, and one game has no standard deviation. Phase 3 must handle these gaps.
+- **Unknown means empty, never zero.** A debut has no averages, a season opener has no `season` values, and one game has no standard deviation. The models handle these gaps.
 - **Shares follow the player.** After a trade, earlier games still use the team they played for at the time.
 
 ## Known limits
 
-- **History starts in 2016**, so veterans look like newcomers early that season. Consider leaving early 2016 out of training.
+- **History starts in 2016**, so veterans look like newcomers early that season. Phase 3 found that training on 2016 still helps slightly.
 - **The data covers only games a WR played in.** Predictions therefore assume the WR plays.
 - **Spreads and totals for past games are final numbers.** A live prediction made on Thursday uses an earlier number that may still move.
 - **"WR" means the player's current position**, as described in [STATUS.md](STATUS.md).
