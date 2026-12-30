@@ -1,2 +1,39 @@
-# nfl-wr-reception-predictor
-For NFL WRs, this predicts their upcoming game's reception numbers
+# NFL WR Reception Predictor
+
+Will a wide receiver finish over or under a given number of catches this week? This project estimates the probability from public NFL data and shows the history behind it in a dashboard.
+
+> **Status: planning.** There is nothing to install or run yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
+
+## What it will do
+
+- **Pick a receiver** and see their upcoming matchup, recent games and target share.
+- **Enter a reception line**, such as 4.5, and get the estimated chance of going over or under it.
+- **Stay current** by refreshing data and predictions from Thursday through Monday during the season.
+- **Keep score** by grading past predictions against actual results.
+
+## How it will work
+
+1. Download player stats, schedules and rosters from [nflverse](https://github.com/nflverse) using `nflreadpy`.
+2. Summarize each receiver's recent form, role in the offense and opponent, using only information available before kickoff.
+3. Estimate over/under probabilities with scikit-learn models, tested on seasons they were not trained on.
+4. Store the results in a local DuckDB database and show them in a Streamlit dashboard.
+
+## Good to know
+
+- **Lines are entered by hand or uploaded as a CSV.** The first version has no sportsbook feed. A receiver without a line is marked "unpriced".
+- **The model trains on generated lines**, because nflverse does not provide historical sportsbook lines. Test results will show how reliable the probabilities are, not whether they beat a sportsbook.
+- **The first version runs on your own computer**, so scheduled updates happen only while it is on.
+
+## Project docs
+
+| Document | What it covers |
+|---|---|
+| [Status](docs/STATUS.md) | Current progress and next step |
+| [Plan](docs/PLAN.md) | Build phases, design decisions and risks |
+| [Spec](docs/SPEC.md) | Requirements and acceptance criteria |
+| [Tech stack](docs/TECH_STACK.md) | Tools and libraries |
+| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents |
+
+## Disclaimer
+
+Predictions are statistical estimates for analysis and learning. They are not financial or betting advice.

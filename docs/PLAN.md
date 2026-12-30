@@ -1,6 +1,6 @@
 # Build Plan: WR Reception O/U Predictor
 
-How and in what order we build what [SPEC.md](../SPEC.md) requires, using [TECH_STACK.md](../TECH_STACK.md). Current progress is in [STATUS.md](STATUS.md). Outputs are analytical estimates, not betting advice.
+How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STACK.md](TECH_STACK.md). Current progress is in [STATUS.md](STATUS.md). Outputs are analytical estimates, not betting advice.
 
 ## Decisions
 | Topic | v1 choice | Consequence |

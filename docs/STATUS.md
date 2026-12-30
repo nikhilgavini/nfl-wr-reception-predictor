@@ -18,7 +18,6 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 - [ ] 6. Hardening
 
 ## Open questions and known issues
-- `AGENTS.md` describes the scheduler as "Thursday–Sunday" in the repository layout, but the rest of the docs say Thursday-Monday. The plan follows Thursday-Monday.
 - `nflreadpy` column names, season coverage and zero-stat WR games still need checking against real data (Phase 1).
 
 ## Session log
@@ -26,4 +25,6 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 ### 2026-12-30: Planning
 - Added `docs/PLAN.md` and `docs/STATUS.md`; linked both from the `AGENTS.md` workflow.
 - Decided: synthetic threshold grid for training lines, manual + CSV live lines, local runtime for v1.
-- Checks: none to run; no application code exists yet.
+- Moved `SPEC.md` and `TECH_STACK.md` into `docs/` and fixed their links in `PLAN.md`.
+- Rewrote `README.md` for human readers.
+- Checks: relative links in `README.md` and `PLAN.md` resolve. No application code exists yet, so no tests were run.
