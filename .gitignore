@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+
+# Environments and secrets
+.venv/
+.env
+.streamlit/secrets.toml
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local data and trained models. Anchored to the root so that
+# src/wr_props/models/ stays tracked.
+/data/
+/models/
+*.duckdb
+*.duckdb.wal
+
+# Logs, editors, OS
+/logs/
+*.log
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

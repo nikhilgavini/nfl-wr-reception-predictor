@@ -2,7 +2,7 @@
 
 Will a wide receiver finish over or under a given number of catches this week? This project estimates the probability from public NFL data and shows the history behind it in a dashboard.
 
-> **Status: planning.** There is nothing to install or run yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
+> **Status: early development.** The project installs, but its commands do not do anything yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
 
 ## What it will do
 
@@ -17,6 +17,25 @@ Will a wide receiver finish over or under a given number of catches this week? T
 2. Summarize each receiver's recent form, role in the offense and opponent, using only information available before kickoff.
 3. Estimate over/under probabilities with scikit-learn models, tested on seasons they were not trained on.
 4. Store the results in a local DuckDB database and show them in a Streamlit dashboard.
+
+## Development setup
+
+Requires [`uv`](https://docs.astral.sh/uv/).
+
+```
+uv sync
+uv run wr-props --help
+uv run pytest
+uv run ruff check .
+uv run mypy
+```
+
+If `uv sync` fails with `invalid peer certificate: UnknownIssuer`, antivirus software or a proxy is probably scanning HTTPS traffic. Use the Windows certificate store instead (PowerShell):
+
+```powershell
+Remove-Item Env:SSL_CERT_FILE, Env:SSL_CERT_DIR -ErrorAction SilentlyContinue
+uv sync --system-certs
+```
 
 ## Good to know
 
