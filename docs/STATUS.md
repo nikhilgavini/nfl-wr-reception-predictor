@@ -3,8 +3,9 @@
 _Last updated: 2026-12-30. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** 4, Score + schedule (not started)
-- **Next action:** define the `predictions` table and score upcoming WRs with `load_model("models").predict(rows)`; import lines from CSV
+- **Current phase:** 5, Dashboard (not started)
+- **Next action:** build `app/` on the `predictions`, `graded_outcomes` and `runs` tables. Save typed lines with source `manual`; price what-if lines with `price` in `models/scoring.py`
+- **For the user:** run `scripts/setup_schedule.ps1` to turn on scheduled updates. The task is not registered yet
 
 ## Phases
 See [PLAN.md](PLAN.md) for scope and completion criteria.
@@ -13,7 +14,7 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 - [x] 1. Ingest + DB
 - [x] 2. Features
 - [x] 3. Models
-- [ ] 4. Score + schedule
+- [x] 4. Score + schedule
 - [ ] 5. Dashboard
 - [ ] 6. Hardening
 
@@ -21,7 +22,8 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 - Boosted trees are the saved model, but logistic regression did better on clean-season lines of 2.5 and up. Decide in Phase 6; the clean seasons have now been looked at, so later choices need fresh games to confirm them ([models.md](models.md)).
 - The models leave out the five-game averages the spec lists, because they made predictions worse. The columns are still in `features`.
 - Retrain once a new season has games: a model is fitted for one target season, stored in `metadata.json`.
-- Upcoming rows cover WRs listed as active (`ACT`) on a current roster. In Week 16 that would have missed 9 of 154 WRs who played, all listed as practice squad. Phase 4 should use weekly rosters.
+- Upcoming rows use the weekly roster. In the final Week 16 roster every WR who played was active, but we have not seen how soon before kickoff nflverse lists practice-squad call-ups. A WR listed too late gets no prediction. Until a week's roster is published, the player list is used.
+- A WR without a PFR ID (20 of 372 this season) who plays but records no stats is graded `void`, not 0 catches, because snap counts cannot be matched.
 - A database created before Phase 2 needs one more `wr-props ingest --seasons 2016-2026` to fill `team_games`.
 - WR means the player's *current* primary nflverse position. About 300 past games (1%) where snap counts list the player as WR but nflverse says TE, RB or CB are left out.
 - Kickoffs for games not yet scheduled in detail (such as Week 18) are nflverse placeholders until the league sets them. Re-ingesting updates them.
@@ -33,6 +35,18 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
   ```
 
 ## Session log
+
+### 2026-12-30: Daily schedule
+- At the user's request, scheduled runs now cover every day of the season instead of Thursday to Monday, so Wednesday games are included. Removed the `--window` option and updated the spec, plan, tech stack and `AGENTS.md`.
+- Tasks run every 3 hours from 08:00 to 20:00 Eastern, and hourly on Sunday.
+- Checks: an unforced run on a Wednesday succeeded; `pytest` (111 passed), `ruff check .`, `ruff format` and `mypy` pass on Python 3.12. The setup script was only run with `-WhatIf`.
+
+### 2026-12-30: Phase 4, Score + schedule
+- Added weekly rosters and injuries to ingest, `wr-props lines` (CSV import), `wr-props score`, `wr-props run`, the `predictions` and `graded_outcomes` tables, and `scripts/setup_schedule.ps1`.
+- Upcoming WRs now come from the weekly roster. Feature formulas did not change, so the backtest was not re-run.
+- Real data: a run on a Wednesday was a logged no-op. Two forced runs succeeded (18 s and 11 s); the first added 170 Week 17 predictions, all `unpriced`, and the second added none. `reception_lines` is still empty.
+- Replayed Week 16 on a scratch copy with made-up lines: 159 WRs priced, 120 frozen at Sunday 14:00 Eastern while 39 updated, then 154 graded and 5 void. All 154 WRs who played had a prediction, grades matched the box scores, and probabilities matched those from full-history features. The replay used the final roster, not the one published before kickoff.
+- Checks: `pytest` (110 passed), `ruff check .`, `ruff format` and `mypy` pass on Python 3.12. The setup script was only run with `-WhatIf`; the command it schedules was run by hand.
 
 ### 2026-12-30: Phase 3, Models
 - Added the synthetic line grid, walk-forward splits, logistic and boosted models with sigmoid calibration, baselines, the release gate, saved models with a column manifest, `wr-props backtest` and `wr-props train`.

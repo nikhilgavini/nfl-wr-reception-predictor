@@ -14,11 +14,14 @@ from wr_props.ingest.transform import (
     build_player_games,
     build_players,
     build_team_games,
+    build_weekly_status,
     check_matchups,
 )
 
 SOURCE = "nflverse"
 MAX_DOWNLOADS = 6
+# Useful for upcoming games, but not worth failing a run over.
+OPTIONAL = (nflverse.WEEKLY_ROSTERS, nflverse.INJURIES)
 
 
 def run_ingest(
@@ -26,7 +29,8 @@ def run_ingest(
 ) -> store.RunRecord:
     """Ingest ``seasons`` and log the run. Failures are logged, then raised.
 
-    Data tables change in one transaction, so a failed run leaves them untouched.
+    Data tables change in one transaction, so a failed run leaves them untouched. If only
+    weekly rosters or injuries fail, the rest is saved and the run is marked ``partial``.
     """
     run = store.RunRecord("ingest", store.utc_now(), sorted(set(seasons)))
     db_path = data_dir / store.DB_FILENAME
@@ -44,6 +48,16 @@ def _ingest(run: store.RunRecord, db_path: Path, raw_dir: Path, fetch: nflverse.
         run.sources[name] = path.relative_to(raw_dir).as_posix()
         return nflverse.check_schema(dataset, data)
 
+    def load_optional(job: tuple[str, int]) -> pl.DataFrame | None:
+        dataset, season = job
+        try:
+            return load(job)
+        except Exception as exc:
+            problem = f"{type(exc).__name__}: {exc}"
+            run.sources[f"{dataset}_{season}"] = f"failed: {problem}"
+            run.warnings.append(f"{dataset} {season} not updated: {problem}")
+            return None
+
     with ThreadPoolExecutor(MAX_DOWNLOADS) as pool:
         schedules, players = pool.map(load, [(nflverse.SCHEDULES, None), (nflverse.PLAYERS, None)])
         games = build_games(schedules.filter(pl.col("season").is_in(run.seasons)))
@@ -56,6 +70,10 @@ def _ingest(run: store.RunRecord, db_path: Path, raw_dir: Path, fetch: nflverse.
         stats_jobs: list[tuple[str, int | None]] = [(nflverse.PLAYER_STATS, s) for s in played]
         snap_jobs: list[tuple[str, int | None]] = [(nflverse.SNAP_COUNTS, s) for s in played]
         frames = list(pool.map(load, stats_jobs + snap_jobs))
+        # Only upcoming games need these, so finished seasons are skipped.
+        open_seasons = sorted(set(games.filter(pl.col("home_score").is_null())["season"]))
+        optional_jobs = [(dataset, season) for dataset in OPTIONAL for season in open_seasons]
+        optional = list(zip(optional_jobs, pool.map(load_optional, optional_jobs), strict=True))
 
     wr_players = build_players(players)
     tables = {"games": games, "players": wr_players}
@@ -84,5 +102,15 @@ def _ingest(run: store.RunRecord, db_path: Path, raw_dir: Path, fetch: nflverse.
             run.row_counts["player_games"]["removed"] = store.remove_stale_player_games(
                 con, tables["player_games"], covered
             )
-        run.status = "success"
+        for (dataset, season), data in optional:
+            if data is None:
+                continue
+            stamped = build_weekly_status(data, wr_players).with_columns(
+                source=pl.lit(SOURCE), run_timestamp=pl.lit(run.run_timestamp)
+            )
+            run.row_counts[f"{dataset}_{season}"] = store.replace_season(
+                con, dataset, season, stamped
+            )
+        failed = any(data is None for _, data in optional)
+        run.status = "partial" if failed else "success"
         store.record_run(con, run, store.utc_now())

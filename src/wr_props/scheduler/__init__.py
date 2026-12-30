@@ -1,1 +1,1 @@
-"""Thursday-Monday ingestion and scoring runner."""
+"""Daily in-season ingestion and scoring runner."""

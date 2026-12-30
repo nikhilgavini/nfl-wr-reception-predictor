@@ -263,6 +263,15 @@ def wr(player_id: str, team: str, status: str = "ACT", last_season: int = 2024) 
     }
 
 
+ROSTER = {
+    "season": pl.Int32,
+    "week": pl.Int32,
+    "team": pl.String,
+    "player_id": pl.String,
+    "status": pl.String,
+}
+
+
 def test_upcoming_targets_are_active_wrs_in_their_next_game() -> None:
     unplayed = {"home_score": None, "away_score": None}
     games = pl.DataFrame(
@@ -275,8 +284,28 @@ def test_upcoming_targets_are_active_wrs_in_their_next_game() -> None:
     players = pl.DataFrame(
         [wr("a", "AAA"), wr("b", "BBB"), wr("hurt", "AAA", "RES"), wr("gone", "AAA", "ACT", 2019)]
     )
-    rows = upcoming_targets(games, players).sort("player_id")
+    none = pl.DataFrame(schema=ROSTER)
+    rows = upcoming_targets(games, players, none).sort("player_id")
     assert rows.select("player_id", "week", "opponent").rows() == [("a", 2, "CCC"), ("b", 3, "AAA")]
+
+
+def test_weekly_roster_overrides_the_player_list() -> None:
+    unplayed = {"home_score": None, "away_score": None}
+    games = pl.DataFrame(
+        [game(2024, 2, "AAA", "CCC", **unplayed), game(2024, 3, "BBB", "AAA", **unplayed)]
+    )
+    players = pl.DataFrame(
+        [wr("cut", "AAA"), wr("elevated", "AAA", "DEV"), wr("moved", "BBB"), wr("b", "BBB")]
+    )
+    # Week 2 has a roster for AAA only. BBB plays in week 3, so it still uses the player list.
+    listed = [("cut", "INA"), ("elevated", "ACT"), ("moved", "ACT"), ("tight_end", "ACT")]
+    rosters = pl.DataFrame([(2024, 2, "AAA", *row) for row in listed], ROSTER, orient="row")
+    rows = upcoming_targets(games, players, rosters).sort("player_id")
+    assert rows.select("player_id", "week", "team").rows() == [
+        ("b", 3, "BBB"),
+        ("elevated", 2, "AAA"),
+        ("moved", 2, "AAA"),
+    ]
 
 
 def test_missing_team_totals_fail(small: Tables) -> None:

@@ -2,13 +2,13 @@
 
 Will a wide receiver finish over or under a given number of catches this week? This project estimates the probability from public NFL data and shows the history behind it in a dashboard.
 
-> **Status: early development.** You can download the data with `wr-props ingest`, build model inputs with `wr-props features`, and test and train the models with `wr-props train`; weekly predictions and the dashboard do not exist yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
+> **Status: early development.** You can download the data with `wr-props ingest`, build model inputs with `wr-props features`, train the models with `wr-props train`, and make and grade weekly predictions with `wr-props run`. The dashboard does not exist yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
 
 ## What it will do
 
 - **Pick a receiver** and see their upcoming matchup, recent games and target share.
 - **Enter a reception line**, such as 4.5, and get the estimated chance of going over or under it.
-- **Stay current** by refreshing data and predictions from Thursday through Monday during the season.
+- **Stay current** by refreshing data and predictions every day during the season.
 - **Keep score** by grading past predictions against actual results.
 
 ## How it will work
@@ -47,6 +47,41 @@ Then test the models on past seasons and save the best one to `models/`. The rep
 ```
 uv run wr-props train
 ```
+
+## Weekly predictions
+
+`run` downloads the current season, updates the features, scores every active receiver's next game and grades finished games. In the off-season it does nothing unless you add `--force`:
+
+```
+uv run wr-props run
+```
+
+To get probabilities, import lines from a CSV file and score again:
+
+```
+uv run wr-props lines my_lines.csv
+uv run wr-props score
+```
+
+```csv
+season,week,player,line,team,book_or_source
+2026,17,Example Player,4.5,DET,my-book
+```
+
+- `season`, `week`, `player` and `line` are required. `team`, `player_id` and `book_or_source` are optional.
+- Lines must be whole or half numbers from 0.5 to 10.5, for games that have not started.
+- Rows that cannot be used are skipped and listed. The other rows are still imported.
+- A prediction can change until kickoff. After that it is frozen and later graded.
+
+To run it on a schedule (Windows, PowerShell), preview the task with `-WhatIf`, then run the script without it. `-Remove` deletes the task:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup_schedule.ps1 -WhatIf
+```
+
+Output goes to `logs\run.log`. Every run is also recorded in the `runs` table.
+
+## If downloads fail
 
 If `uv sync` fails with `invalid peer certificate: UnknownIssuer`, antivirus software or a proxy is probably scanning HTTPS traffic. Use the Windows certificate store instead (PowerShell):
 

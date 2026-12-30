@@ -17,7 +17,7 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 - Player stats omit a WR who played but recorded no stats (about 10% of WR games). Use snap counts to restore those as 0-reception games; otherwise averages skew high. Restore only in games that already have stats, so late box scores never become false zeros.
 - A WR is anyone whose primary nflverse position is `WR`. Drop special-teams-only appearances.
 - Use current franchise codes (`LV`, `LAC`, `LA`) for all seasons; schedules and snap counts use the code of the time.
-- Store kickoffs in UTC and evaluate the Thu-Mon window in US Eastern time.
+- Store kickoffs in UTC and work out the current season in US Eastern time.
 - Re-pull the previous week on Thursday to pick up stat corrections.
 - Depth charts lose their week column from 2025, so v1 does not depend on them. Participation data is not updated in season, so use snap share as the route proxy.
 
@@ -42,17 +42,21 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 - Upsert by `(season, week, game_id, player_id)`. Freeze the row at kickoff; only frozen rows are graded.
 - What-if lines typed into the dashboard are not saved or graded unless explicitly saved as a line.
 - When several lines exist, manual beats CSV, then the newest wins. Whole-number lines that land exactly are graded `push` and excluded from metrics.
+- At a whole-number line, P(over) assumes no push; the chance of a push is stored separately.
+- A WR with a priced prediction who does not play on offense is graded `void`. Grades are recomputed on every run to pick up stat corrections.
+- A WR who leaves the active roster before kickoff loses the prediction. Lines are accepted only before kickoff.
 
 **Schedule**
-- Default cadence (Eastern): every 3 hours on Thu, Sat and Mon, hourly on Sunday from morning to the last kickoff, and one Friday run. Outside the window or season, log a no-op unless `--force` is passed.
+- Default cadence (Eastern): every day of the season, every 3 hours from 08:00 to 20:00 and hourly on Sunday. The season runs from 7 days before its first game to 3 days after its last. Outside it, log a no-op unless `--force` is passed.
+- A run is `success`, `partial` (a source failed, but saved data was scored), `failed` (nothing was scored) or `skipped`. Exit codes: 0 for success and skipped, 2 for partial, 1 for failed.
 
 **DuckDB**
 - A writer locks the file against other processes. Keep connections short, open the dashboard read-only, and retry on lock.
 
 ## Tables
-`games`, `players`, `player_games`, `team_games`, `reception_lines` (per SPEC, keyed also by `book_or_source`), `features`, `predictions`, `graded_outcomes`, `runs` (timestamp, sources, status, row counts, warnings, error).
+`games`, `players`, `player_games`, `team_games`, `weekly_rosters`, `injuries`, `reception_lines` (per SPEC, keyed also by `book_or_source`), `features`, `predictions`, `graded_outcomes`, `runs` (timestamp, sources, status, row counts, warnings, error).
 
-`predictions` and `graded_outcomes` are created in the phase that defines their columns. `features` is derived, so each `wr-props features` run replaces it.
+`features` is derived, so each `wr-props features` run replaces it.
 
 ## Phases
 Each phase ends with `pytest` and `ruff check .` passing and STATUS.md updated.
@@ -63,7 +67,7 @@ Each phase ends with `pytest` and `ruff check .` passing and STATUS.md updated.
 | **1. Ingest + DB** | `ingest/` loaders with schema checks and raw Parquet snapshots; `db/` schema and upserts; `wr-props ingest --seasons` | 2016 to current backfilled; second run adds no rows; reception totals match nflverse for sampled players |
 | **2. Features** | `features/`: L3/L5/season means and stds, catch rate, target and air-yards share, snap share, rest, home, spread/total, opponent allowed to WRs, team pace | Changing any target-game or future stat leaves its features unchanged; hand-computed fixture matches |
 | **3. Models** | `models/`: grid, splits, logistic and boosted pipelines, calibration, backtest report, `joblib` + `feature_names.json` + metadata | Backtest report covers all SPEC metrics and both baselines; mismatched columns fail; P(over) monotonic in line |
-| **4. Score + schedule** | CSV line import, scoring, kickoff freeze, grading; `wr-props run --window thu-mon [--force]`; Task Scheduler setup script | Forced run works end to end; rerun is idempotent; off-window run is a logged no-op; one failed source is recorded, not hidden |
+| **4. Score + schedule** | CSV line import, scoring, kickoff freeze, grading; `wr-props run [--force]`; Task Scheduler setup script | Forced run works end to end; rerun is idempotent; off-season run is a logged no-op; one failed source is recorded, not hidden |
 | **5. Dashboard** | `app/`: sync status and refresh, WR picker, line entry/upload, prediction card (pick, calibrated probability, edge vs. baseline hit rate, confidence tier), game-log chart with line threshold, L5 trend strip, track record | All SPEC section 5 items present; WR loads in under 5 s; `unpriced` state shown; analytical-use disclaimer visible |
 | **6. Hardening** | README runbook, CI for tests and lint, model comparison and selection, SPEC section 7 check | Every acceptance criterion demonstrated |
 
@@ -76,9 +80,9 @@ Ship a model only if it beats both baselines on log loss and Brier score across 
 - **No real-line history:** real-line performance is unknown until enough graded predictions accumulate. Show the sample size next to every hit rate.
 - **Season timing:** the 2026 regular season is nearly over, so live grading may be thin until September 2027. Replay past weeks to test the scheduler.
 - **`nflreadpy` is beta:** pin through `uv.lock`, isolate it behind `ingest/`, and fail clearly on missing columns.
-- **Late scratches:** nflverse injury data refreshes daily. Show status with its timestamp and never infer one.
+- **Late scratches:** nflverse injury data refreshes daily. The report has no timestamp of its own, so show when we fetched it. Never infer a status.
 
 ## Verified in Phase 1
 - Schedules, player stats, snap counts, weekly rosters and injuries all have 2016-2026 files. Earlier seasons were not checked, so ingest starts at 2016.
 - Required columns and types are listed in `ingest/nflverse.py`; ingest fails if they change.
-- Injuries (`report_status`, `practice_status`) and weekly rosters have no loader yet; add them when scoring needs them (Phase 4).
+- Injuries (`report_status`, `practice_status`) and weekly rosters are loaded only for seasons with games still to play. If either fails, the rest of the run continues.

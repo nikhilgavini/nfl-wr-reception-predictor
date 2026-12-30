@@ -85,6 +85,27 @@ def player_row(player_id: str, position: str) -> dict[str, Any]:
     }
 
 
+def roster_row(player_id: str | None, status: str) -> dict[str, Any]:
+    return {
+        "season": 2024,
+        "week": 18,
+        "team": "AAA",
+        "gsis_id": player_id,
+        "status": status,
+    }
+
+
+def injury_row(player_id: str, status: str) -> dict[str, Any]:
+    return {
+        "season": 2024,
+        "week": 18,
+        "team": "AAA",
+        "gsis_id": player_id,
+        "report_status": status,
+        "practice_status": "Limited",
+    }
+
+
 class FakeNflverse:
     """Mutable stand-in for nflverse. Star has stats, blank and special do not or barely."""
 
@@ -114,6 +135,14 @@ class FakeNflverse:
                 snap_row(G1, "pfr-end", 50),
                 snap_row(G2, "pfr-star", 50),
             ],
+            nflverse.WEEKLY_ROSTERS: [
+                roster_row("star", "ACT"),
+                roster_row("blank", "ACT"),
+                roster_row("special", "RES"),
+                roster_row("end", "ACT"),
+                roster_row(None, "ACT"),
+            ],
+            nflverse.INJURIES: [injury_row("star", "Questionable")],
         }
         self.calls: list[tuple[str, int | None]] = []
 
@@ -165,7 +194,8 @@ def test_second_run_adds_nothing_and_reuses_snapshots(source: FakeNflverse, tmp_
     rows = player_games(tmp_path)
     files = set((tmp_path / "raw").rglob("*"))
     second = run_ingest([2024], tmp_path, source)
-    assert {c["added"] for c in second.row_counts.values()} == {0}
+    assert {c.get("added", 0) for c in second.row_counts.values()} == {0}
+    assert second.row_counts["weekly_rosters_2024"] == {"rows": 3}
     assert player_games(tmp_path) == rows
     assert set((tmp_path / "raw").rglob("*")) == files
     assert query(tmp_path, "SELECT count(*), count(DISTINCT run_timestamp) FROM runs") == [(2, 2)]
@@ -245,8 +275,36 @@ def test_error_during_save_rolls_back(
 def test_season_without_completed_games_skips_stats(source: FakeNflverse, tmp_path: Path) -> None:
     source.data[nflverse.SCHEDULES] = [schedule_row(FUTURE, "2025-01-05", None)]
     run_ingest([2024], tmp_path, source)
-    assert {call[0] for call in source.calls} == {nflverse.SCHEDULES, nflverse.PLAYERS}
+    assert not {call[0] for call in source.calls} & {nflverse.PLAYER_STATS, nflverse.SNAP_COUNTS}
     assert query(tmp_path, "SELECT game_id FROM games") == [(FUTURE,)]
+
+
+def test_failed_optional_source_is_recorded_and_the_rest_is_saved(
+    source: FakeNflverse, tmp_path: Path
+) -> None:
+    run_ingest([2024], tmp_path, source)
+    del source.data[nflverse.WEEKLY_ROSTERS]
+    source.data[nflverse.PLAYER_STATS][0]["receptions"] = 7
+    run = run_ingest([2024], tmp_path, source)
+    assert run.status == "partial"
+    assert run.sources["weekly_rosters_2024"].startswith("failed: KeyError")
+    assert "weekly_rosters" in run.warnings[0]
+    assert (G1, "star", 7, True) in player_games(tmp_path)
+    # The last good roster is still there.
+    assert query(tmp_path, "SELECT count(*) FROM weekly_rosters") == [(3,)]
+
+
+def test_withdrawn_injury_status_is_removed(source: FakeNflverse, tmp_path: Path) -> None:
+    run_ingest([2024], tmp_path, source)
+    source.data[nflverse.INJURIES] = [injury_row("blank", "Out")]
+    run_ingest([2024], tmp_path, source)
+    assert query(tmp_path, "SELECT player_id, report_status FROM injuries") == [("blank", "Out")]
+
+
+def test_finished_season_needs_no_rosters(source: FakeNflverse, tmp_path: Path) -> None:
+    source.data[nflverse.SCHEDULES].pop()
+    assert run_ingest([2024], tmp_path, source).status == "success"
+    assert not {call[0] for call in source.calls} & {nflverse.WEEKLY_ROSTERS, nflverse.INJURIES}
 
 
 def test_unknown_season_fails(source: FakeNflverse, tmp_path: Path) -> None:
