@@ -1,0 +1,100 @@
+"""Download, check, transform and save nflverse data."""
+
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from pathlib import Path
+
+import polars as pl
+
+from wr_props.db import store
+from wr_props.ingest import nflverse
+from wr_props.ingest.snapshots import save_snapshot
+from wr_props.ingest.transform import (
+    build_games,
+    build_player_games,
+    build_players,
+    check_matchups,
+)
+
+SOURCE = "nflverse"
+MAX_DOWNLOADS = 6
+
+
+def utc_now() -> datetime:
+    """Return the current time as naive UTC, the format used in the database."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def run_ingest(
+    seasons: Sequence[int], data_dir: Path, fetch: nflverse.Fetch = nflverse.fetch
+) -> store.RunRecord:
+    """Ingest ``seasons`` and log the run. Failures are logged, then raised.
+
+    Data tables change in one transaction, so a failed run leaves them untouched.
+    """
+    run = store.RunRecord("ingest", utc_now(), sorted(set(seasons)))
+    db_path = data_dir / store.DB_FILENAME
+    try:
+        _ingest(run, db_path, data_dir / "raw", fetch)
+    except Exception as exc:
+        run.status = "failed"
+        run.error = f"{type(exc).__name__}: {exc}"
+        try:
+            with store.connect(db_path) as con:
+                store.record_run(con, run, utc_now())
+        except Exception as log_exc:
+            exc.add_note(f"The failure could not be logged either: {log_exc}")
+        raise
+    return run
+
+
+def _ingest(run: store.RunRecord, db_path: Path, raw_dir: Path, fetch: nflverse.Fetch) -> None:
+    def load(job: tuple[str, int | None]) -> pl.DataFrame:
+        dataset, season = job
+        data = fetch(dataset, season)
+        path = save_snapshot(raw_dir, dataset, season, data, run.run_timestamp)
+        name = dataset if season is None else f"{dataset}_{season}"
+        run.sources[name] = path.relative_to(raw_dir).as_posix()
+        return nflverse.check_schema(dataset, data)
+
+    with ThreadPoolExecutor(MAX_DOWNLOADS) as pool:
+        schedules, players = pool.map(load, [(nflverse.SCHEDULES, None), (nflverse.PLAYERS, None)])
+        games = build_games(schedules.filter(pl.col("season").is_in(run.seasons)))
+        unknown = sorted(set(run.seasons) - set(games["season"]))
+        if unknown:
+            raise ValueError(f"no schedule for seasons {unknown}")
+        completed = games.filter(pl.col("home_score").is_not_null())
+        # Before a season's first game its stats files do not exist yet.
+        played = sorted(set(completed["season"]))
+        stats_jobs: list[tuple[str, int | None]] = [(nflverse.PLAYER_STATS, s) for s in played]
+        snap_jobs: list[tuple[str, int | None]] = [(nflverse.SNAP_COUNTS, s) for s in played]
+        frames = list(pool.map(load, stats_jobs + snap_jobs))
+
+    wr_players = build_players(players)
+    tables = {"games": games, "players": wr_players}
+    covered: list[str] = []
+    if played:
+        stats = pl.concat(frames[: len(played)])
+        snaps = pl.concat(frames[len(played) :])
+        tables["player_games"] = build_player_games(wr_players, stats, snaps)
+        check_matchups(tables["player_games"], games)
+        with_stats, with_snaps = set(stats["game_id"]), set(snaps["game_id"])
+        covered = sorted(with_stats & with_snaps)
+        for label, present in (("player stats", with_stats), ("snap counts", with_snaps)):
+            absent = sorted(set(completed["game_id"]) - present)
+            if absent:
+                run.warnings.append(f"{len(absent)} completed games lack {label}: {absent[:5]}")
+
+    with store.connect(db_path) as con, store.transaction(con):
+        for table, rows in tables.items():
+            stamped = rows.with_columns(
+                source=pl.lit(SOURCE), run_timestamp=pl.lit(run.run_timestamp)
+            )
+            run.row_counts[table] = store.upsert(con, table, stamped)
+        if played:
+            run.row_counts["player_games"]["removed"] = store.remove_stale_player_games(
+                con, tables["player_games"], covered
+            )
+        run.status = "success"
+        store.record_run(con, run, utc_now())

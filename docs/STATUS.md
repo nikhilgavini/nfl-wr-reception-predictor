@@ -3,14 +3,14 @@
 _Last updated: 2026-12-30. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** 1, Ingest + DB (not started)
-- **Next action:** check real `nflreadpy` columns and season coverage (see "To verify in Phase 1" in PLAN.md), then build the loaders and DuckDB schema
+- **Current phase:** 2, Features (not started)
+- **Next action:** build the leak-free feature builder in `features/` from `games` and `player_games`
 
 ## Phases
 See [PLAN.md](PLAN.md) for scope and completion criteria.
 
 - [x] 0. Scaffold
-- [ ] 1. Ingest + DB
+- [x] 1. Ingest + DB
 - [ ] 2. Features
 - [ ] 3. Models
 - [ ] 4. Score + schedule
@@ -18,8 +18,10 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 - [ ] 6. Hardening
 
 ## Open questions and known issues
-- `nflreadpy` column names, season coverage and zero-stat WR games still need checking against real data (Phase 1).
-- On the dev PC, Norton scans HTTPS and Anaconda sets `SSL_CERT_FILE` to a bundle without Norton's root, so `uv` downloads fail unless that variable is unset and `--system-certs` is passed. `nflreadpy` downloads may hit the same problem; not tested yet. Run this in PowerShell before any `uv` command that downloads (add `--system-certs` to `uv add` and `uv lock` too):
+- Team pace and opponent pass attempts (Phase 2) need team totals, which no table holds yet. The raw `player_stats` snapshots contain them.
+- WR means the player's *current* primary nflverse position. About 300 past games (1%) where snap counts list the player as WR but nflverse says TE, RB or CB are left out.
+- Kickoffs for games not yet scheduled in detail (such as Week 18) are nflverse placeholders until the league sets them. Re-ingesting updates them.
+- On the dev PC, Norton scans HTTPS and Anaconda sets `SSL_CERT_FILE` to a bundle without Norton's root, so `uv` downloads fail unless that variable is unset and `--system-certs` is passed. `wr-props ingest` is not affected: it uses the Windows certificate store through `truststore`. Run this in PowerShell before any `uv` command that downloads (add `--system-certs` to `uv add` and `uv lock` too):
 
   ```powershell
   Remove-Item Env:SSL_CERT_FILE, Env:SSL_CERT_DIR -ErrorAction SilentlyContinue
@@ -27,6 +29,13 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
   ```
 
 ## Session log
+
+### 2026-12-30: Phase 1, Ingest + DB
+- Added the nflverse adapter with schema checks, raw Parquet snapshots, the DuckDB schema and upserts, and a working `wr-props ingest --seasons 2016-2026`.
+- Added the `truststore` dependency so downloads work behind antivirus HTTPS scanning.
+- Found and handled in real data: missing zero-stat games, special-teams-only rows, and old team codes (`OAK`, `SD`) in schedules and snap counts.
+- Backfilled 2016 to 2026 Week 16: 3,033 games, 3,537 WRs, 28,702 WR games. Repeat runs added 0 rows.
+- Checks: receptions, targets and yards match nflverse's separate regular-season totals for all 2,665 WR seasons; every player row matches its scheduled game; `pytest` (23 passed), `ruff check .`, `ruff format` and `mypy` pass on Python 3.12.
 
 ### 2026-12-30: Phase 0, Scaffold
 - Added `pyproject.toml`, `uv.lock`, `.python-version` (3.12), `.gitignore`, the `src/wr_props/` packages and CLI tests.

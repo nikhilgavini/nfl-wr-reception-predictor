@@ -2,7 +2,7 @@
 
 Will a wide receiver finish over or under a given number of catches this week? This project estimates the probability from public NFL data and shows the history behind it in a dashboard.
 
-> **Status: early development.** The project installs, but its commands do not do anything yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
+> **Status: early development.** You can download the data with `wr-props ingest`; predictions and the dashboard do not exist yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
 
 ## What it will do
 
@@ -28,6 +28,12 @@ uv run wr-props --help
 uv run pytest
 uv run ruff check .
 uv run mypy
+```
+
+Download every supported season into `data/wr_props.duckdb`. Running it again updates the data without creating duplicates:
+
+```
+uv run wr-props ingest --seasons 2016-2026
 ```
 
 If `uv sync` fails with `invalid peer certificate: UnknownIssuer`, antivirus software or a proxy is probably scanning HTTPS traffic. Use the Windows certificate store instead (PowerShell):

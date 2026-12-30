@@ -14,7 +14,9 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 ## Design rules
 **Data**
 - Join on the nflverse GSIS `player_id`. Snap counts come from PFR, so map their IDs through `load_players`.
-- Player stats may omit a WR who played but recorded no stats. Use snap counts to restore those as 0-reception games; otherwise averages skew high.
+- Player stats omit a WR who played but recorded no stats (about 10% of WR games). Use snap counts to restore those as 0-reception games; otherwise averages skew high. Restore only in games that already have stats, so late box scores never become false zeros.
+- A WR is anyone whose primary nflverse position is `WR`. Drop special-teams-only appearances.
+- Use current franchise codes (`LV`, `LAC`, `LA`) for all seasons; schedules and snap counts use the code of the time.
 - Store kickoffs in UTC and evaluate the Thu-Mon window in US Eastern time.
 - Re-pull the previous week on Thursday to pick up stat corrections.
 - Depth charts lose their week column from 2025, so v1 does not depend on them. Participation data is not updated in season, so use snap share as the route proxy.
@@ -47,7 +49,9 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 - A writer locks the file against other processes. Keep connections short, open the dashboard read-only, and retry on lock.
 
 ## Tables
-`games`, `players`, `player_games`, `reception_lines` (per SPEC, keyed also by `book_or_source`), `features`, `predictions`, `graded_outcomes`, `runs` (timestamp, sources, status, row counts, error).
+`games`, `players`, `player_games`, `reception_lines` (per SPEC, keyed also by `book_or_source`), `features`, `predictions`, `graded_outcomes`, `runs` (timestamp, sources, status, row counts, warnings, error).
+
+`features`, `predictions` and `graded_outcomes` are created in the phase that defines their columns.
 
 ## Phases
 Each phase ends with `pytest` and `ruff check .` passing and STATUS.md updated.
@@ -73,5 +77,7 @@ Ship a model only if it beats both baselines on log loss and Brier score across 
 - **`nflreadpy` is beta:** pin through `uv.lock`, isolate it behind `ingest/`, and fail clearly on missing columns.
 - **Late scratches:** nflverse injury data refreshes daily. Show status with its timestamp and never infer one.
 
-## To verify in Phase 1
-Actual column names, earliest usable season for each source, whether zero-stat WR games are missing, and injury data coverage.
+## Verified in Phase 1
+- Schedules, player stats, snap counts, weekly rosters and injuries all have 2016-2026 files. Earlier seasons were not checked, so ingest starts at 2016.
+- Required columns and types are listed in `ingest/nflverse.py`; ingest fails if they change.
+- Injuries (`report_status`, `practice_status`) and weekly rosters have no loader yet; add them when scoring needs them (Phase 4).

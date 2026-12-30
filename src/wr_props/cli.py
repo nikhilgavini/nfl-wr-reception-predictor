@@ -4,6 +4,24 @@ import argparse
 import sys
 from collections.abc import Sequence
 from importlib.metadata import version
+from pathlib import Path
+
+from wr_props.ingest import nflverse
+from wr_props.ingest.pipeline import run_ingest
+
+
+def parse_seasons(text: str) -> list[int]:
+    """Parse ``2024`` or an inclusive range such as ``2016-2026``."""
+    first, _, last = text.partition("-")
+    try:
+        seasons = list(range(int(first), int(last or first) + 1))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a season or range: {text!r}") from None
+    if not seasons:
+        raise argparse.ArgumentTypeError(f"range runs backwards: {text!r}")
+    if seasons[0] < nflverse.FIRST_SEASON:
+        raise argparse.ArgumentTypeError(f"seasons start at {nflverse.FIRST_SEASON}")
+    return seasons
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -15,9 +33,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('wr-props')}")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    ingest = commands.add_parser("ingest", help="load nflverse data (not implemented yet)")
+    ingest = commands.add_parser("ingest", help="load nflverse data into the local database")
     ingest.add_argument(
-        "--seasons", type=int, nargs="+", required=True, metavar="YEAR", help="seasons to load"
+        "--seasons",
+        type=parse_seasons,
+        nargs="+",
+        required=True,
+        metavar="YEAR",
+        help="seasons to load, e.g. 2026 or 2016-2026",
+    )
+    ingest.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path("data"),
+        help="where the database and raw snapshots live (default: %(default)s)",
     )
 
     run = commands.add_parser("run", help="fetch, score and save (not implemented yet)")
@@ -29,6 +58,23 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return the process exit code."""
     args = build_parser().parse_args(argv)
+    if args.command == "ingest":
+        return _ingest([season for group in args.seasons for season in group], args.data_dir)
     # Fail visibly so a scheduled job can never mistake a stub for a successful run.
     print(f"wr-props {args.command}: not implemented yet, see docs/STATUS.md", file=sys.stderr)
     return 1
+
+
+def _ingest(seasons: list[int], data_dir: Path) -> int:
+    nflverse.configure()
+    try:
+        run = run_ingest(seasons, data_dir)
+    except Exception as exc:
+        details = "".join(f"\n  {note}" for note in getattr(exc, "__notes__", []))
+        print(f"wr-props ingest failed: {type(exc).__name__}: {exc}{details}", file=sys.stderr)
+        return 1
+    for table, counts in run.row_counts.items():
+        print(f"{table}: " + ", ".join(f"{n} {what}" for what, n in counts.items()))
+    for warning in run.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    return 0
