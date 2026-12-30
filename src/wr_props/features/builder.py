@@ -56,12 +56,15 @@ def played_targets(player_games: pl.DataFrame) -> pl.DataFrame:
     return player_games.select(*KEYS, "team", "opponent")
 
 
-def upcoming_targets(games: pl.DataFrame, players: pl.DataFrame) -> pl.DataFrame:
+def upcoming_targets(
+    games: pl.DataFrame, players: pl.DataFrame, rosters: pl.DataFrame
+) -> pl.DataFrame:
     """Return each active WR's next game that has no score yet.
 
     Later games are left out: their features would lack the games in between. "Active" is
-    the latest nflverse roster status, not a promise that the WR will play. nflverse never
-    clears that status for some former players, so the WR must also be on a roster this season.
+    the roster status for that week, not a promise that the WR will play. A team without a
+    roster for that week yet uses the player list instead. nflverse never clears that list's
+    status for some former players, so there the WR must also be on a roster this season.
     """
     unplayed = games.filter(pl.col("home_score").is_null())
     columns = ("season", "week", "game_id", "kickoff_utc")
@@ -70,14 +73,21 @@ def upcoming_targets(games: pl.DataFrame, players: pl.DataFrame) -> pl.DataFrame
         for side, other in (("home", "away"), ("away", "home"))
     )
     next_games = sides.sort("kickoff_utc", "game_id").unique("team", keep="first")
+    team_week = ["season", "week", "team"]
+    listed = next_games.join(
+        rosters.filter(pl.col("status") == "ACT").select(*team_week, "player_id"), on=team_week
+    ).join(players, on="player_id", how="semi")
     active = players.filter(pl.col("status") == "ACT").select(
         "player_id", "last_season", team="latest_team"
     )
-    return (
-        next_games.join(active, on="team")
+    unlisted = (
+        next_games.join(rosters, on=team_week, how="anti")
+        .join(active, on="team")
         .filter(pl.col("last_season") >= pl.col("season"))
-        .select(*KEYS, "team", "opponent")
+        # A WR who just changed teams can still be on the old team's player list.
+        .join(listed, on="player_id", how="anti")
     )
+    return pl.concat(part.select(*KEYS, "team", "opponent") for part in (listed, unlisted))
 
 
 def build_features(

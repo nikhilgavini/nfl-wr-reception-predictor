@@ -20,7 +20,7 @@ METRICS_FILE = "backtest.json"
 def load_rows(db_path: Path) -> pl.DataFrame:
     """Read every played WR game with its features, receptions and recent history."""
     with store.connect(db_path, read_only=True) as con:
-        if not con.sql("SELECT 1 FROM duckdb_tables() WHERE table_name = 'features'").fetchall():
+        if not store.has_table(con, "features"):
             raise ValueError("no features; run `wr-props features` first")
         features, player_games, games = (
             con.sql(f"SELECT * FROM {table}").pl()

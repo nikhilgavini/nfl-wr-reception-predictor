@@ -11,6 +11,8 @@ SCHEDULES = "schedules"
 PLAYERS = "players"
 PLAYER_STATS = "player_stats"
 SNAP_COUNTS = "snap_counts"
+WEEKLY_ROSTERS = "weekly_rosters"
+INJURIES = "injuries"
 
 # Earliest season checked against real data for every source.
 FIRST_SEASON = 2016
@@ -75,6 +77,21 @@ REQUIRED_COLUMNS: dict[str, dict[str, type[pl.DataType]]] = {
         "offense_snaps": pl.Int32,
         "offense_pct": pl.Float64,
     },
+    WEEKLY_ROSTERS: {
+        "season": pl.Int32,
+        "week": pl.Int32,
+        "team": pl.String,
+        "gsis_id": pl.String,
+        "status": pl.String,
+    },
+    INJURIES: {
+        "season": pl.Int32,
+        "week": pl.Int32,
+        "team": pl.String,
+        "gsis_id": pl.String,
+        "report_status": pl.String,
+        "practice_status": pl.String,
+    },
 }
 
 UNIQUE_KEYS: dict[str, tuple[str, ...]] = {
@@ -82,7 +99,11 @@ UNIQUE_KEYS: dict[str, tuple[str, ...]] = {
     PLAYERS: ("gsis_id",),
     PLAYER_STATS: ("game_id", "player_id"),
     SNAP_COUNTS: ("game_id", "pfr_player_id"),
+    WEEKLY_ROSTERS: ("season", "week", "team", "gsis_id"),
+    INJURIES: ("season", "week", "gsis_id"),
 }
+# Weekly rosters list a few players before they get an ID. Nothing can be joined to them.
+MAY_LACK_ID = {WEEKLY_ROSTERS: "gsis_id"}
 
 
 # Player stats use a franchise's current code for every season, while schedules and snap
@@ -119,6 +140,10 @@ def fetch(dataset: str, season: int | None) -> pl.DataFrame:
         return nflreadpy.load_player_stats(season)
     if dataset == SNAP_COUNTS:
         return nflreadpy.load_snap_counts(season)
+    if dataset == WEEKLY_ROSTERS:
+        return nflreadpy.load_rosters_weekly(season)
+    if dataset == INJURIES:
+        return nflreadpy.load_injuries(season)
     raise ValueError(f"unknown dataset: {dataset}")
 
 
@@ -136,6 +161,8 @@ def check_schema(dataset: str, data: pl.DataFrame) -> pl.DataFrame:
         )
     except pl.exceptions.PolarsError as exc:
         raise SchemaError(f"{dataset}: unexpected column type: {exc}") from exc
+    if dataset in MAY_LACK_ID:
+        checked = checked.drop_nulls(MAY_LACK_ID[dataset])
     keys = UNIQUE_KEYS[dataset]
     for key in keys:
         if checked[key].null_count():

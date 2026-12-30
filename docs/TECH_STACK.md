@@ -13,9 +13,9 @@
 - **Recommended v1 (Fastest):** **Streamlit** + `plotly` (or `altair`) — keeps WR selection, line overrides, and game-log charts in one Python codebase.
 - **Upgrade Path (v2):** **FastAPI** backend serving scored WR payloads + **React / Vite / Tailwind** frontend if you want custom layouts, URL routing, or multi-user auth.
 
-## Scheduling & Automation (Thu–Mon)
-- **Local / Self-Hosted:** `cron` or `systemd` timer invoking a CLI command (`wr-props run --window thu-mon`).
-- **Cloud / CI:** GitHub Actions scheduled workflow with cron expressions covering Thursday–Monday UTC windows, writing updated DuckDB/Parquet artifacts or committing snapshots.
+## Scheduling & Automation (daily in season)
+- **Local / Self-Hosted:** `cron` or `systemd` timer invoking a CLI command (`wr-props run`).
+- **Cloud / CI:** GitHub Actions scheduled workflow with cron expressions covering every day of the season, writing updated DuckDB/Parquet artifacts or committing snapshots.
 
 ## Quality & Tooling
 - **Linting & Formatting:** `ruff`

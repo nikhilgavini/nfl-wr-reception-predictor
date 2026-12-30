@@ -1,11 +1,13 @@
 """Tests for the command-line entry point."""
 
 import argparse
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from wr_props.cli import main, parse_seasons
+from wr_props.db.store import RunRecord
 
 
 def test_help_lists_commands(capsys: pytest.CaptureFixture[str]) -> None:
@@ -17,9 +19,20 @@ def test_help_lists_commands(capsys: pytest.CaptureFixture[str]) -> None:
     assert "run" in out
 
 
-def test_unimplemented_commands_fail(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["run", "--window", "thu-mon", "--force"]) == 1
-    assert "not implemented" in capsys.readouterr().err
+@pytest.mark.parametrize(
+    ("status", "code"), [("success", 0), ("skipped", 0), ("partial", 2), ("failed", 1)]
+)
+def test_run_exit_code_and_log_file_show_the_outcome(
+    status: str, code: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = RunRecord("run", datetime(2024, 9, 8), [2024], status, warnings=["look here"])
+    monkeypatch.setattr("wr_props.cli.nflverse.configure", lambda: None)
+    monkeypatch.setattr("wr_props.cli.run_scheduled", lambda *_, **__: run)
+    log = tmp_path / "logs" / "run.log"
+    for _ in range(2):
+        assert main(["run", "--log-file", str(log)]) == code
+    text = log.read_text(encoding="utf-8")
+    assert text.count("look here") == text.count(f"run: {status}") == 2
 
 
 def test_parse_seasons() -> None:

@@ -6,11 +6,11 @@ Predict whether an NFL Wide Receiver (WR) will finish **OVER** or **UNDER** a ta
 ## 2. User Stories
 - **WR Selection:** As a user, I can search or pick a WR from a dropdown (filtered by team, slate, or week) and view their upcoming matchup, recent game log, rolling target share, and O/U model output.
 - **Custom Line Check:** As a user, I can override or enter a reception line (e.g., `3.5`, `5.5`, `6.5`) to inspect implied Over/Under probabilities and historical hit rate at that threshold.
-- **Thu–Mon Freshness:** As a user, I can see when data was last pulled and scored during the Thursday–Monday window, and trigger a manual refresh if needed.
+- **Daily Freshness:** As a user, I can see when data was last pulled and scored during the season, and trigger a manual refresh if needed.
 - **Track Record:** As a user, I can view graded past predictions (hit rate, Brier score, log loss) once final box scores land.
 
 ## 3. Data & Cadence Requirements
-- **Schedule Window:** Automated ingestion/scoring jobs run **Thursday through Monday** during the NFL season (e.g., every 2–4 hours on Thu/Sat/Sun/Mon, plus hourly or pre-kickoff windows on Sunday; no-op outside active weeks unless manually forced).
+- **Schedule:** Automated ingestion/scoring jobs run **daily** during the NFL season (e.g., every 2–4 hours, plus hourly on Sunday; no-op in the off-season unless manually forced).
 - **Source Data (`nflreadpy`):**
   - Weekly player receiving stats (targets, receptions, air yards, yards).
   - Schedules/games (`season`, `week`, `game_id`, kickoff time, home/away, spread/total if available).
@@ -33,7 +33,7 @@ Predict whether an NFL Wide Receiver (WR) will finish **OVER** or **UNDER** a ta
 - **Primary Metrics:** ROC-AUC, Log Loss, Brier Score, Calibration curve, and hit rate on high-confidence buckets (e.g., `p >= 0.58` or `p <= 0.42`).
 
 ## 5. Dashboard (Frontend) Requirements
-- **Top Bar:** Season/week selector, last `nflreadpy` sync timestamp, Thu–Mon schedule status badge, manual refresh button.
+- **Top Bar:** Season/week selector, last `nflreadpy` sync timestamp, schedule status badge, manual refresh button.
 - **WR Picker:** Searchable WR selector + team filter; shows current team, opponent, kickoff time, and active line.
 - **Prediction Card:** Predicted `OVER` / `UNDER`, calibrated probability, edge vs. baseline hit rate, and confidence tier.
 - **Visualizations:**
@@ -47,5 +47,5 @@ Predict whether an NFL Wide Receiver (WR) will finish **OVER** or **UNDER** a ta
 
 ## 7. Acceptance Criteria
 - `pytest` passes with synthetic leakage tests verifying zero future-game contamination.
-- Thu–Mon scheduler executes end-to-end (fetch -> transform -> score -> persist) and logs run status.
+- Daily scheduler executes end-to-end (fetch -> transform -> score -> persist) and logs run status.
 - Selecting any active WR in the dashboard renders their game log and O/U prediction in under 5 seconds locally.

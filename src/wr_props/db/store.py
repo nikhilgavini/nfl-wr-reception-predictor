@@ -1,8 +1,7 @@
 """DuckDB schema, connections, upserts and the run log.
 
 All timestamps are naive UTC. ``features`` is derived data, so ``replace_features`` creates
-it from the rows themselves. Tables for predictions and graded outcomes are added by the
-phase that defines their columns.
+it from the rows themselves.
 """
 
 import json
@@ -87,6 +86,27 @@ CREATE TABLE IF NOT EXISTS team_games (
     run_timestamp TIMESTAMP NOT NULL,
     PRIMARY KEY (season, week, game_id, team)
 );
+CREATE TABLE IF NOT EXISTS weekly_rosters (
+    season INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    team VARCHAR NOT NULL,
+    player_id VARCHAR NOT NULL,
+    status VARCHAR,
+    source VARCHAR NOT NULL,
+    run_timestamp TIMESTAMP NOT NULL,
+    PRIMARY KEY (season, week, team, player_id)
+);
+CREATE TABLE IF NOT EXISTS injuries (
+    season INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    team VARCHAR,
+    player_id VARCHAR NOT NULL,
+    report_status VARCHAR,
+    practice_status VARCHAR,
+    source VARCHAR NOT NULL,
+    run_timestamp TIMESTAMP NOT NULL,
+    PRIMARY KEY (season, week, player_id)
+);
 CREATE TABLE IF NOT EXISTS reception_lines (
     season INTEGER NOT NULL,
     week INTEGER NOT NULL,
@@ -96,6 +116,47 @@ CREATE TABLE IF NOT EXISTS reception_lines (
     book_or_source VARCHAR NOT NULL,
     fetched_at TIMESTAMP NOT NULL,
     PRIMARY KEY (season, week, game_id, player_id, book_or_source)
+);
+-- line and everything derived from it is null while a WR is unpriced. p_over is the chance of
+-- an over given that the line is not hit exactly; p_push is the chance that it is.
+CREATE TABLE IF NOT EXISTS predictions (
+    season INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    game_id VARCHAR NOT NULL,
+    player_id VARCHAR NOT NULL,
+    team VARCHAR NOT NULL,
+    opponent VARCHAR NOT NULL,
+    kickoff_utc TIMESTAMP NOT NULL,
+    status VARCHAR NOT NULL CHECK (status IN ('priced', 'unpriced')),
+    line DOUBLE,
+    book_or_source VARCHAR,
+    line_fetched_at TIMESTAMP,
+    p_over DOUBLE,
+    p_push DOUBLE,
+    pick VARCHAR CHECK (pick IN ('OVER', 'UNDER')),
+    baseline_p_over DOUBLE,
+    roster_status VARCHAR,
+    injury_status VARCHAR,
+    practice_status VARCHAR,
+    injuries_fetched_at TIMESTAMP,
+    model VARCHAR NOT NULL,
+    model_trained_at VARCHAR NOT NULL,
+    run_timestamp TIMESTAMP NOT NULL,
+    PRIMARY KEY (season, week, game_id, player_id)
+);
+CREATE TABLE IF NOT EXISTS graded_outcomes (
+    season INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    game_id VARCHAR NOT NULL,
+    player_id VARCHAR NOT NULL,
+    line DOUBLE NOT NULL,
+    p_over DOUBLE NOT NULL,
+    pick VARCHAR NOT NULL,
+    receptions INTEGER,
+    result VARCHAR NOT NULL CHECK (result IN ('over', 'under', 'push', 'void')),
+    hit BOOLEAN,
+    run_timestamp TIMESTAMP NOT NULL,
+    PRIMARY KEY (season, week, game_id, player_id)
 );
 CREATE TABLE IF NOT EXISTS runs (
     run_id VARCHAR PRIMARY KEY,
@@ -116,6 +177,9 @@ KEYS = {
     "players": ("player_id",),
     "player_games": ("season", "week", "game_id", "player_id"),
     "team_games": ("season", "week", "game_id", "team"),
+    "reception_lines": ("season", "week", "game_id", "player_id", "book_or_source"),
+    "predictions": ("season", "week", "game_id", "player_id"),
+    "graded_outcomes": ("season", "week", "game_id", "player_id"),
 }
 
 
@@ -174,6 +238,13 @@ def transaction(con: duckdb.DuckDBPyConnection) -> Iterator[None]:
     con.execute("COMMIT")
 
 
+def has_table(con: duckdb.DuckDBPyConnection, table: str) -> bool:
+    """Return whether ``table`` exists. ``features`` does not until it is first built."""
+    return bool(
+        con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = ?", [table]).fetchall()
+    )
+
+
 def count_rows(con: duckdb.DuckDBPyConnection, table: str) -> int:
     """Return the number of rows in ``table``."""
     # fetchall, not fetchone: DuckDB blocks the connection until a result is used up.
@@ -217,6 +288,42 @@ def remove_stale_player_games(
         con.unregister("incoming")
         con.unregister("covered")
     return before - count_rows(con, "player_games")
+
+
+def replace_season(
+    con: duckdb.DuckDBPyConnection, table: str, season: int, rows: pl.DataFrame
+) -> dict[str, int]:
+    """Replace one season of ``table``, so a status that was withdrawn does not linger."""
+    columns = ", ".join(rows.columns)
+    con.execute(f"DELETE FROM {table} WHERE season = ?", [season])
+    con.register("incoming", rows)
+    try:
+        con.execute(f"INSERT INTO {table} ({columns}) SELECT {columns} FROM incoming")
+    finally:
+        con.unregister("incoming")
+    return {"rows": rows.height}
+
+
+def remove_withdrawn_predictions(
+    con: duckdb.DuckDBPyConnection, rows: pl.DataFrame, now: datetime
+) -> int:
+    """Delete predictions not in ``rows`` whose game has not kicked off. Returns the count.
+
+    This drops WRs who left the active roster. Predictions of started games are never touched.
+    """
+    before = count_rows(con, "predictions")
+    con.register("incoming", rows.select("game_id", "player_id"))
+    try:
+        con.execute(
+            "DELETE FROM predictions WHERE game_id IN "
+            "(SELECT game_id FROM games WHERE kickoff_utc > ? AND home_score IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM incoming i WHERE i.game_id = predictions.game_id "
+            "AND i.player_id = predictions.player_id)",
+            [now],
+        )
+    finally:
+        con.unregister("incoming")
+    return before - count_rows(con, "predictions")
 
 
 def replace_features(con: duckdb.DuckDBPyConnection, rows: pl.DataFrame) -> dict[str, int]:

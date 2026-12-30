@@ -67,6 +67,13 @@ def build_players(players: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def build_weekly_status(rows: pl.DataFrame, wr_players: pl.DataFrame) -> pl.DataFrame:
+    """Return the WR rows of a weekly roster or injury report, keyed by ``player_id``."""
+    return rows.rename({"gsis_id": "player_id"}).join(
+        wr_players.select("player_id"), on="player_id", how="semi"
+    )
+
+
 def build_team_games(stats: pl.DataFrame) -> pl.DataFrame:
     """Build one row per team per game by adding up all its players, whatever their position."""
     return (
