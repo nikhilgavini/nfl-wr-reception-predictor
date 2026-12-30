@@ -10,10 +10,12 @@ from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 from wr_props.features.builder import KEYS
 from wr_props.models.estimators import (
     BASELINES,
+    BLEND,
     CANDIDATES,
+    SINGLE_MODELS,
     baseline_over,
     calibrated_baseline,
-    fit_calibrated,
+    fit_candidates,
     monotonic_violations,
     predict_over,
 )
@@ -115,6 +117,11 @@ def _measure(rows: pl.DataFrame) -> dict[str, Metrics]:
             y, rows[name].to_numpy(), rows[best].to_numpy(), clusters
         )
         result[name] |= {"best_reference": best, "vs_best": change, "vs_best_se": error}
+    for name in SINGLE_MODELS:
+        change, error = clustered_difference(
+            y, rows[name].to_numpy(), rows[BLEND].to_numpy(), clusters
+        )
+        result[name] |= {"vs_blend": change, "vs_blend_se": error}
     return result
 
 
@@ -145,8 +152,7 @@ def run_backtest(rows: pl.DataFrame) -> Backtest:
         calibrate = grid.filter(pl.col("season") == split.calibrate)
         test = grid.filter(pl.col("season") == split.test, "is_headline")
         predicted = {}
-        for name in CANDIDATES:
-            model = fit_calibrated(name, train, calibrate)
+        for name, model in fit_candidates(train, calibrate).items():
             predicted[name] = predict_over(model, test)
             violations[name] += monotonic_violations(model, test)
         for name in BASELINES:
@@ -228,6 +234,11 @@ def render_report(result: Backtest) -> str:
             lines.append(
                 f"- {name}: log loss {m['vs_best']:+.4f} ± {m['vs_best_se']:.4f} vs. "
                 f"{m['best_reference']}, the best baseline here"
+            )
+        for name in SINGLE_MODELS:
+            m = models[name]
+            lines.append(
+                f"- {name}: log loss {m['vs_blend']:+.4f} ± {m['vs_blend_se']:.4f} vs. {BLEND}"
             )
         lines.append("")
     lines += ["## Log loss by season", ""]

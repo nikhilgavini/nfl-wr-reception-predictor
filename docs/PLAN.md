@@ -30,6 +30,7 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 - For each past WR game, create rows at half-point lines around the player's lagged average, within 0.5-10.5. Choose the lines from pre-game data only.
 - Rows from one game are correlated: keep them in the same split and weight them to total 1 per game.
 - Constrain the boosted model so P(over) never rises as the line rises.
+- Candidates are logistic regression, boosted trees and the average of the two. The average is the one in use ([models.md](models.md)).
 - Store synthetic lines apart from `reception_lines`, so they can never appear as real ones.
 
 **Evaluation**

@@ -9,7 +9,7 @@ import polars as pl
 from wr_props.db import store
 from wr_props.models.artifact import TrainedModel, save_model
 from wr_props.models.backtest import Backtest, render_report, run_backtest
-from wr_props.models.estimators import fit_calibrated, monotonic_violations
+from wr_props.models.estimators import fit_candidates, monotonic_violations
 from wr_props.models.grid import MODEL_COLUMNS, build_grid, played_rows
 from wr_props.models.splits import split_for
 
@@ -80,7 +80,7 @@ def _train(
     grid = build_grid(rows)
     train = grid.filter(pl.col("season").is_in(split.train))
     calibrate = grid.filter(pl.col("season") == split.calibrate)
-    estimator = fit_calibrated(result.selected, train, calibrate)
+    estimator = fit_candidates(train, calibrate)[result.selected]
     if broken := monotonic_violations(estimator, rows):
         raise ValueError(f"P(over) rises with the line in {broken} games, so no model was saved")
     metadata = {

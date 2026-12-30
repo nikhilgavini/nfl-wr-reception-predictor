@@ -9,9 +9,8 @@ from typing import Any
 import joblib
 import numpy as np
 import polars as pl
-from sklearn.calibration import CalibratedClassifierCV
 
-from wr_props.models.estimators import predict_over
+from wr_props.models.estimators import Fitted, predict_over
 from wr_props.models.grid import MODEL_COLUMNS, add_line_features
 
 MODEL_FILE = "model.joblib"
@@ -27,7 +26,7 @@ class ColumnMismatchError(ValueError):
 class TrainedModel:
     """A calibrated model that refuses rows without its exact training columns."""
 
-    estimator: CalibratedClassifierCV
+    estimator: Fitted
     columns: tuple[str, ...]
     metadata: dict[str, Any]
 

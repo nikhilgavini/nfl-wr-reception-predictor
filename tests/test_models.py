@@ -23,9 +23,11 @@ from wr_props.models.artifact import (
     save_model,
 )
 from wr_props.models.estimators import (
+    BLEND,
     CANDIDATES,
+    SINGLE_MODELS,
     baseline_over,
-    fit_calibrated,
+    fit_candidates,
     monotonic_violations,
     predict_over,
 )
@@ -86,12 +88,10 @@ def result(rows: pl.DataFrame) -> bt.Backtest:
 @pytest.fixture(scope="module", params=CANDIDATES)
 def model(request: pytest.FixtureRequest, rows: pl.DataFrame) -> TrainedModel:
     grid = build_grid(rows)
-    estimator = fit_calibrated(
-        request.param,
-        grid.filter(pl.col("season") < 2023),
-        grid.filter(pl.col("season") == 2023),
+    fitted = fit_candidates(
+        grid.filter(pl.col("season") < 2023), grid.filter(pl.col("season") == 2023)
     )
-    return TrainedModel(estimator, MODEL_COLUMNS, {"model": request.param})
+    return TrainedModel(fitted[request.param], MODEL_COLUMNS, {"model": request.param})
 
 
 def one_row(average: float | None, receptions: int = 4) -> pl.DataFrame:
@@ -195,6 +195,12 @@ def test_backtest_covers_every_game_and_metric(result: bt.Backtest, rows: pl.Dat
     report = bt.render_report(result)
     for text in ("ROC-AUC", "Log loss", "Brier", "Hit rate", "hit_rate", "poisson", "Calibration"):
         assert text in report
+
+
+def test_blend_is_the_average_of_the_single_models(result: bt.Backtest) -> None:
+    logistic, boosted = (result.predictions[name].to_numpy() for name in SINGLE_MODELS)
+    assert not np.allclose(logistic, boosted)
+    np.testing.assert_allclose(result.predictions[BLEND].to_numpy(), (logistic + boosted) / 2)
 
 
 def test_backtest_predictions_ignore_the_season_they_predict(
