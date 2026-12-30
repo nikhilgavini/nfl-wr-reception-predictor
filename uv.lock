@@ -2431,6 +2431,8 @@ dependencies = [
     { name = "polars" },
     { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scikit-learn", version = "1.10.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "streamlit" },
     { name = "truststore" },
 ]
@@ -2450,6 +2452,7 @@ requires-dist = [
     { name = "plotly", specifier = ">=7.3.0" },
     { name = "polars", specifier = ">=2.2.0" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
+    { name = "scipy", specifier = ">=1.17.1" },
     { name = "streamlit", specifier = ">=1.69.0" },
     { name = "truststore", specifier = ">=0.10.5" },
 ]

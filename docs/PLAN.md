@@ -24,7 +24,7 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 **Features**
 - One feature builder serves both training and live scoring. Every rolling value uses only games before the target game.
 - Opponent features aggregate to one row per defense per game before shifting.
-- [features.md](features.md) lists every feature kept or rejected, with test results.
+- [features.md](features.md) lists every feature kept or rejected, with test results. The models skip the five-game averages ([models.md](models.md)).
 
 **Training grid**
 - For each past WR game, create rows at half-point lines around the player's lagged average, within 0.5-10.5. Choose the lines from pre-game data only.
@@ -36,7 +36,7 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 - Walk forward by season: train on earlier seasons, calibrate on the next, test on the one after.
 - Headline metrics use one line per game (the half-point nearest the lagged average). Pooling the whole grid inflates AUC with easy lines.
 - Report ROC-AUC, log loss, Brier score, a calibration curve, and hit rate where `p >= 0.58` or `p <= 0.42`.
-- Compare with two baselines: the player's lagged hit rate and a Poisson model on the lagged mean.
+- Compare with two baselines: the player's lagged hit rate and a Poisson model on the lagged mean. Test each as is and after the calibration step the models get.
 
 **Predictions**
 - Upsert by `(season, week, game_id, player_id)`. Freeze the row at kickoff; only frozen rows are graded.
@@ -70,7 +70,7 @@ Each phase ends with `pytest` and `ruff check .` passing and STATUS.md updated.
 **Later (not v1):** odds API adapter, scheduled runs on GitHub Actions, play-by-play features, FastAPI + React.
 
 ## Model release gate
-Ship a model only if it beats both baselines on log loss and Brier score across the walk-forward test seasons. If none does, the dashboard uses the better baseline and says so. Feature changes re-run the backtest and report any regression.
+Ship a model only if it beats both baselines on log loss and Brier score across the walk-forward test seasons, and again across the clean ones (2023 onward). `wr-props train` enforces this. If none does, the dashboard uses the better baseline and says so. Feature changes re-run the backtest and report any regression.
 
 ## Risks
 - **No real-line history:** real-line performance is unknown until enough graded predictions accumulate. Show the sample size next to every hit rate.

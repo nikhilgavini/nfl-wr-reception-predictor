@@ -10,6 +10,7 @@ from wr_props.db.store import RunRecord
 from wr_props.features.pipeline import run_features
 from wr_props.ingest import nflverse
 from wr_props.ingest.pipeline import run_ingest
+from wr_props.models.pipeline import REPORT_FILE, run_models
 
 
 def parse_seasons(text: str) -> list[int]:
@@ -45,7 +46,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="seasons to load, e.g. 2026 or 2016-2026",
     )
     features = commands.add_parser("features", help="rebuild pre-game features from saved data")
-    for command in (ingest, features):
+    backtest = commands.add_parser("backtest", help="test the models on past seasons")
+    train = commands.add_parser(
+        "train", help="run the backtest, then save the best model that beats the baselines"
+    )
+    for command in (backtest, train):
+        command.add_argument(
+            "--model-dir",
+            type=Path,
+            default=Path("models"),
+            help="where the report and trained model go (default: %(default)s)",
+        )
+    for command in (ingest, features, backtest, train):
         command.add_argument(
             "--data-dir",
             type=Path,
@@ -68,6 +80,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _report("ingest", lambda: run_ingest(seasons, args.data_dir))
     if args.command == "features":
         return _report("features", lambda: run_features(args.data_dir))
+    if args.command in ("backtest", "train"):
+        train = args.command == "train"
+        code = _report(args.command, lambda: run_models(args.data_dir, args.model_dir, train=train))
+        if code == 0:
+            print(f"report: {args.model_dir / REPORT_FILE}")
+        return code
     # Fail visibly so a scheduled job can never mistake a stub for a successful run.
     print(f"wr-props {args.command}: not implemented yet, see docs/STATUS.md", file=sys.stderr)
     return 1
