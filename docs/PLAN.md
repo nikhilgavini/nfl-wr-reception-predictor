@@ -24,6 +24,7 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 **Features**
 - One feature builder serves both training and live scoring. Every rolling value uses only games before the target game.
 - Opponent features aggregate to one row per defense per game before shifting.
+- [features.md](features.md) lists every feature kept or rejected, with test results.
 
 **Training grid**
 - For each past WR game, create rows at half-point lines around the player's lagged average, within 0.5-10.5. Choose the lines from pre-game data only.
@@ -49,9 +50,9 @@ How and in what order we build what [SPEC.md](SPEC.md) requires, using [TECH_STA
 - A writer locks the file against other processes. Keep connections short, open the dashboard read-only, and retry on lock.
 
 ## Tables
-`games`, `players`, `player_games`, `reception_lines` (per SPEC, keyed also by `book_or_source`), `features`, `predictions`, `graded_outcomes`, `runs` (timestamp, sources, status, row counts, warnings, error).
+`games`, `players`, `player_games`, `team_games`, `reception_lines` (per SPEC, keyed also by `book_or_source`), `features`, `predictions`, `graded_outcomes`, `runs` (timestamp, sources, status, row counts, warnings, error).
 
-`features`, `predictions` and `graded_outcomes` are created in the phase that defines their columns.
+`predictions` and `graded_outcomes` are created in the phase that defines their columns. `features` is derived, so each `wr-props features` run replaces it.
 
 ## Phases
 Each phase ends with `pytest` and `ruff check .` passing and STATUS.md updated.

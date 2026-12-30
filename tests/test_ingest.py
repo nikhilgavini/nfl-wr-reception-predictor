@@ -45,6 +45,10 @@ def stats_row(game_id: str, player_id: str, targets: int, receptions: int) -> di
         "player_id": player_id,
         "team": "AAA",
         "opponent_team": "BBB",
+        "attempts": 0,
+        "sacks_suffered": 0,
+        "passing_air_yards": 0,
+        "carries": 0,
         "targets": targets,
         "receptions": receptions,
         "receiving_yards": receptions * 10,
@@ -307,3 +311,20 @@ def test_player_row_that_contradicts_the_schedule_fails(
     source.data[nflverse.PLAYER_STATS][0]["opponent_team"] = "ZZZ"
     with pytest.raises(nflverse.SchemaError, match="do not match the schedule"):
         run_ingest([2024], tmp_path, source)
+
+
+def test_team_totals_count_every_position(source: FakeNflverse, tmp_path: Path) -> None:
+    passer = stats_row(G1, "passer", 0, 0) | {
+        "attempts": 30,
+        "sacks_suffered": 2,
+        "passing_air_yards": 210,
+        "carries": 3,
+    }
+    source.data[nflverse.PLAYER_STATS].append(passer)
+    run_ingest([2024], tmp_path, source)
+    totals = query(
+        tmp_path,
+        "SELECT team, opponent, pass_attempts, sacks, carries, targets, air_yards "
+        f"FROM team_games WHERE game_id = '{G1}'",
+    )
+    assert totals == [("AAA", "BBB", 30, 2, 3, 14, 210)]

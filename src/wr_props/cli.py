@@ -2,10 +2,12 @@
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from importlib.metadata import version
 from pathlib import Path
 
+from wr_props.db.store import RunRecord
+from wr_props.features.pipeline import run_features
 from wr_props.ingest import nflverse
 from wr_props.ingest.pipeline import run_ingest
 
@@ -42,12 +44,14 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="YEAR",
         help="seasons to load, e.g. 2026 or 2016-2026",
     )
-    ingest.add_argument(
-        "--data-dir",
-        type=Path,
-        default=Path("data"),
-        help="where the database and raw snapshots live (default: %(default)s)",
-    )
+    features = commands.add_parser("features", help="rebuild pre-game features from saved data")
+    for command in (ingest, features):
+        command.add_argument(
+            "--data-dir",
+            type=Path,
+            default=Path("data"),
+            help="where the database and raw snapshots live (default: %(default)s)",
+        )
 
     run = commands.add_parser("run", help="fetch, score and save (not implemented yet)")
     run.add_argument("--window", choices=["thu-mon"], default="thu-mon", help="schedule window")
@@ -59,19 +63,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return the process exit code."""
     args = build_parser().parse_args(argv)
     if args.command == "ingest":
-        return _ingest([season for group in args.seasons for season in group], args.data_dir)
+        nflverse.configure()
+        seasons = [season for group in args.seasons for season in group]
+        return _report("ingest", lambda: run_ingest(seasons, args.data_dir))
+    if args.command == "features":
+        return _report("features", lambda: run_features(args.data_dir))
     # Fail visibly so a scheduled job can never mistake a stub for a successful run.
     print(f"wr-props {args.command}: not implemented yet, see docs/STATUS.md", file=sys.stderr)
     return 1
 
 
-def _ingest(seasons: list[int], data_dir: Path) -> int:
-    nflverse.configure()
+def _report(command: str, job: Callable[[], RunRecord]) -> int:
+    """Run ``job``, print its row counts and warnings, and return the exit code."""
     try:
-        run = run_ingest(seasons, data_dir)
+        run = job()
     except Exception as exc:
         details = "".join(f"\n  {note}" for note in getattr(exc, "__notes__", []))
-        print(f"wr-props ingest failed: {type(exc).__name__}: {exc}{details}", file=sys.stderr)
+        print(f"wr-props {command} failed: {type(exc).__name__}: {exc}{details}", file=sys.stderr)
         return 1
     for table, counts in run.row_counts.items():
         print(f"{table}: " + ", ".join(f"{n} {what}" for what, n in counts.items()))

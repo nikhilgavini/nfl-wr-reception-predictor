@@ -42,15 +42,15 @@ def build_games(schedules: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def check_matchups(player_games: pl.DataFrame, games: pl.DataFrame) -> None:
-    """Raise ``SchemaError`` if a player row disagrees with the schedule about its game."""
+def check_matchups(rows: pl.DataFrame, games: pl.DataFrame) -> None:
+    """Raise ``SchemaError`` if a player or team row disagrees with the schedule."""
     keys = ["season", "week", "game_id", "team", "opponent"]
     home = games.select(*keys[:3], team="home_team", opponent="away_team")
     away = games.select(*keys[:3], team="away_team", opponent="home_team")
-    wrong = player_games.join(pl.concat([home, away]), on=keys, how="anti")
+    wrong = rows.join(pl.concat([home, away]), on=keys, how="anti")
     if wrong.height:
         example = wrong.select(keys).row(0)
-        raise SchemaError(f"{wrong.height} player games do not match the schedule, e.g. {example}")
+        raise SchemaError(f"{wrong.height} rows do not match the schedule, e.g. {example}")
 
 
 def build_players(players: pl.DataFrame) -> pl.DataFrame:
@@ -67,6 +67,23 @@ def build_players(players: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def build_team_games(stats: pl.DataFrame) -> pl.DataFrame:
+    """Build one row per team per game by adding up all its players, whatever their position."""
+    return (
+        stats.group_by(
+            "season", "week", "game_id", "team", pl.col("opponent_team").alias("opponent")
+        )
+        .agg(
+            pl.col("attempts").sum().alias("pass_attempts"),
+            pl.col("sacks_suffered").sum().alias("sacks"),
+            pl.col("carries").sum(),
+            pl.col("targets").sum(),
+            pl.col("passing_air_yards").sum().alias("air_yards"),
+        )
+        .sort("season", "week", "game_id", "team")
+    )
+
+
 def build_player_games(
     wr_players: pl.DataFrame, stats: pl.DataFrame, snaps: pl.DataFrame
 ) -> pl.DataFrame:
@@ -77,8 +94,10 @@ def build_player_games(
     snap counts published before the box score would become false zeros. Special-teams-only
     appearances are dropped.
     """
-    wr_stats = stats.join(wr_players.select("player_id"), on="player_id", how="semi").rename(
-        {"opponent_team": "opponent"}
+    wr_stats = (
+        stats.join(wr_players.select("player_id"), on="player_id", how="semi")
+        .rename({"opponent_team": "opponent"})
+        .drop("attempts", "sacks_suffered", "passing_air_yards", "carries")
     )
     wr_snaps = snaps.join(
         wr_players.drop_nulls("pfr_id").select("player_id", pl.col("pfr_id")),

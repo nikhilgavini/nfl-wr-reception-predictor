@@ -3,22 +3,25 @@
 _Last updated: 2026-12-30. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** 2, Features (not started)
-- **Next action:** build the leak-free feature builder in `features/` from `games` and `player_games`
+- **Current phase:** 3, Models (not started)
+- **Next action:** build the training grid and time-aware splits in `models/` from `features` (labels come from `player_games`)
 
 ## Phases
 See [PLAN.md](PLAN.md) for scope and completion criteria.
 
 - [x] 0. Scaffold
 - [x] 1. Ingest + DB
-- [ ] 2. Features
+- [x] 2. Features
 - [ ] 3. Models
 - [ ] 4. Score + schedule
 - [ ] 5. Dashboard
 - [ ] 6. Hardening
 
 ## Open questions and known issues
-- Team pace and opponent pass attempts (Phase 2) need team totals, which no table holds yet. The raw `player_stats` snapshots contain them.
+- Features were chosen using 2016-2022 only. Report 2023 onward separately in the Phase 3 backtest: those are the clean test seasons.
+- Phase 3 should re-test the five-game window, standard deviations and opponent features; none showed a measurable gain ([features.md](features.md)).
+- Upcoming rows cover WRs listed as active (`ACT`) on a current roster. In Week 16 that would have missed 9 of 154 WRs who played, all listed as practice squad. Phase 4 should use weekly rosters.
+- A database created before Phase 2 needs one more `wr-props ingest --seasons 2016-2026` to fill `team_games`.
 - WR means the player's *current* primary nflverse position. About 300 past games (1%) where snap counts list the player as WR but nflverse says TE, RB or CB are left out.
 - Kickoffs for games not yet scheduled in detail (such as Week 18) are nflverse placeholders until the league sets them. Re-ingesting updates them.
 - On the dev PC, Norton scans HTTPS and Anaconda sets `SSL_CERT_FILE` to a bundle without Norton's root, so `uv` downloads fail unless that variable is unset and `--system-certs` is passed. `wr-props ingest` is not affected: it uses the Windows certificate store through `truststore`. Run this in PowerShell before any `uv` command that downloads (add `--system-certs` to `uv add` and `uv lock` too):
@@ -29,6 +32,13 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
   ```
 
 ## Session log
+
+### 2026-12-30: Phase 2, Features
+- Added `team_games` to ingest, one feature builder for past and upcoming games, the `features` table and `wr-props features`.
+- Compared 30 feature groups on 2019-2022 (`scripts/screen_features.py`). Added last-game snap share, 10-game averages and days since last game to the plan; rejected 15 groups. Reasons are in [features.md](features.md).
+- Found in real data: nflverse divides air-yards share by passing air yards, and still lists long-gone players as active.
+- Built 28,872 rows with 44 features: 28,702 past WR games and 170 for Week 17. A second run gave the same counts.
+- Checks: for 8 real weeks from 2016 to 2026, features were identical after deleting that week's and all later results; the screening results were identical on a repeat run; `pytest` (36 passed), `ruff check .`, `ruff format` and `mypy` pass on Python 3.12.
 
 ### 2026-12-30: Phase 1, Ingest + DB
 - Added the nflverse adapter with schema checks, raw Parquet snapshots, the DuckDB schema and upserts, and a working `wr-props ingest --seasons 2016-2026`.

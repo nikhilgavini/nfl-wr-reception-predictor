@@ -2,7 +2,7 @@
 
 Will a wide receiver finish over or under a given number of catches this week? This project estimates the probability from public NFL data and shows the history behind it in a dashboard.
 
-> **Status: early development.** You can download the data with `wr-props ingest`; predictions and the dashboard do not exist yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
+> **Status: early development.** You can download the data with `wr-props ingest` and build model inputs with `wr-props features`; predictions and the dashboard do not exist yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
 
 ## What it will do
 
@@ -36,6 +36,12 @@ Download every supported season into `data/wr_props.duckdb`. Running it again up
 uv run wr-props ingest --seasons 2016-2026
 ```
 
+Then build the pre-game features for every past game and each active receiver's next game:
+
+```
+uv run wr-props features
+```
+
 If `uv sync` fails with `invalid peer certificate: UnknownIssuer`, antivirus software or a proxy is probably scanning HTTPS traffic. Use the Windows certificate store instead (PowerShell):
 
 ```powershell
@@ -56,6 +62,7 @@ uv sync --system-certs
 | [Status](docs/STATUS.md) | Current progress and next step |
 | [Plan](docs/PLAN.md) | Build phases, design decisions and risks |
 | [Spec](docs/SPEC.md) | Requirements and acceptance criteria |
+| [Features](docs/features.md) | Which model inputs were tested, kept or rejected, and why |
 | [Tech stack](docs/TECH_STACK.md) | Tools and libraries |
 | [AGENTS.md](AGENTS.md) | Instructions for AI coding agents |
 

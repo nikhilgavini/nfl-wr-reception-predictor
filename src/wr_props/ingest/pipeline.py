@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
 from pathlib import Path
 
 import polars as pl
@@ -14,16 +13,12 @@ from wr_props.ingest.transform import (
     build_games,
     build_player_games,
     build_players,
+    build_team_games,
     check_matchups,
 )
 
 SOURCE = "nflverse"
 MAX_DOWNLOADS = 6
-
-
-def utc_now() -> datetime:
-    """Return the current time as naive UTC, the format used in the database."""
-    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def run_ingest(
@@ -33,19 +28,10 @@ def run_ingest(
 
     Data tables change in one transaction, so a failed run leaves them untouched.
     """
-    run = store.RunRecord("ingest", utc_now(), sorted(set(seasons)))
+    run = store.RunRecord("ingest", store.utc_now(), sorted(set(seasons)))
     db_path = data_dir / store.DB_FILENAME
-    try:
+    with store.log_failure(db_path, run):
         _ingest(run, db_path, data_dir / "raw", fetch)
-    except Exception as exc:
-        run.status = "failed"
-        run.error = f"{type(exc).__name__}: {exc}"
-        try:
-            with store.connect(db_path) as con:
-                store.record_run(con, run, utc_now())
-        except Exception as log_exc:
-            exc.add_note(f"The failure could not be logged either: {log_exc}")
-        raise
     return run
 
 
@@ -78,7 +64,9 @@ def _ingest(run: store.RunRecord, db_path: Path, raw_dir: Path, fetch: nflverse.
         stats = pl.concat(frames[: len(played)])
         snaps = pl.concat(frames[len(played) :])
         tables["player_games"] = build_player_games(wr_players, stats, snaps)
+        tables["team_games"] = build_team_games(stats)
         check_matchups(tables["player_games"], games)
+        check_matchups(tables["team_games"], games)
         with_stats, with_snaps = set(stats["game_id"]), set(snaps["game_id"])
         covered = sorted(with_stats & with_snaps)
         for label, present in (("player stats", with_stats), ("snap counts", with_snaps)):
@@ -97,4 +85,4 @@ def _ingest(run: store.RunRecord, db_path: Path, raw_dir: Path, fetch: nflverse.
                 con, tables["player_games"], covered
             )
         run.status = "success"
-        store.record_run(con, run, utc_now())
+        store.record_run(con, run, store.utc_now())

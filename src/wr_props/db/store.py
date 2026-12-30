@@ -1,7 +1,8 @@
 """DuckDB schema, connections, upserts and the run log.
 
-All timestamps are naive UTC. Tables for features, predictions and graded outcomes are
-added by the phases that define their columns.
+All timestamps are naive UTC. ``features`` is derived data, so ``replace_features`` creates
+it from the rows themselves. Tables for predictions and graded outcomes are added by the
+phase that defines their columns.
 """
 
 import json
@@ -9,7 +10,7 @@ import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -71,6 +72,21 @@ CREATE TABLE IF NOT EXISTS player_games (
     run_timestamp TIMESTAMP NOT NULL,
     PRIMARY KEY (season, week, game_id, player_id)
 );
+CREATE TABLE IF NOT EXISTS team_games (
+    season INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    game_id VARCHAR NOT NULL,
+    team VARCHAR NOT NULL,
+    opponent VARCHAR NOT NULL,
+    pass_attempts INTEGER NOT NULL,
+    sacks INTEGER NOT NULL,
+    carries INTEGER NOT NULL,
+    targets INTEGER NOT NULL,
+    air_yards INTEGER NOT NULL,
+    source VARCHAR NOT NULL,
+    run_timestamp TIMESTAMP NOT NULL,
+    PRIMARY KEY (season, week, game_id, team)
+);
 CREATE TABLE IF NOT EXISTS reception_lines (
     season INTEGER NOT NULL,
     week INTEGER NOT NULL,
@@ -99,6 +115,7 @@ KEYS = {
     "games": ("game_id",),
     "players": ("player_id",),
     "player_games": ("season", "week", "game_id", "player_id"),
+    "team_games": ("season", "week", "game_id", "team"),
 }
 
 
@@ -114,6 +131,11 @@ class RunRecord:
     row_counts: dict[str, dict[str, int]] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
+
+
+def utc_now() -> datetime:
+    """Return the current time as naive UTC, the format used in the database."""
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 @contextmanager
@@ -195,6 +217,33 @@ def remove_stale_player_games(
         con.unregister("incoming")
         con.unregister("covered")
     return before - count_rows(con, "player_games")
+
+
+def replace_features(con: duckdb.DuckDBPyConnection, rows: pl.DataFrame) -> dict[str, int]:
+    """Replace the whole ``features`` table, so removed or corrected games leave nothing behind."""
+    con.register("incoming", rows)
+    try:
+        con.execute("CREATE OR REPLACE TABLE features AS SELECT * FROM incoming")
+    finally:
+        con.unregister("incoming")
+    con.execute("ALTER TABLE features ADD PRIMARY KEY (season, week, game_id, player_id)")
+    return {"rows": count_rows(con, "features")}
+
+
+@contextmanager
+def log_failure(path: Path, run: RunRecord) -> Iterator[None]:
+    """Record ``run`` as failed if the block raises, then let the error through."""
+    try:
+        yield
+    except Exception as exc:
+        run.status = "failed"
+        run.error = f"{type(exc).__name__}: {exc}"
+        try:
+            with connect(path) as con:
+                record_run(con, run, utc_now())
+        except Exception as log_exc:
+            exc.add_note(f"The failure could not be logged either: {log_exc}")
+        raise
 
 
 def record_run(con: duckdb.DuckDBPyConnection, run: RunRecord, finished_at: datetime) -> None:
