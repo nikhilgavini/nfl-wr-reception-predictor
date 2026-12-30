@@ -12,7 +12,7 @@ This repository builds **WR Reception O/U Predictor**, an NFL analytics pipeline
 - `src/wr_props/ingest/` — `nflreadpy` loaders, caching, raw snapshots.
 - `src/wr_props/features/` — Leak-free rolling WR targets, snap/route proxies, QB/team pace, opponent pass-defense features.
 - `src/wr_props/models/` — Time-aware splits, scikit-learn pipelines, calibration, model serialization (`joblib`).
-- `src/wr_props/scheduler/` — Thursday–Sunday ingestion & scoring runner + GitHub Actions / cron definitions.
+- `src/wr_props/scheduler/` — Thursday–Monday ingestion & scoring runner + GitHub Actions / cron definitions.
 - `src/wr_props/db/` — SQLite/DuckDB storage for games, lines, features, predictions, and graded outcomes.
 - `app/` — Frontend dashboard (Streamlit default, or FastAPI + React if expanded).
 - `tests/` — Unit tests for leakage prevention, schema checks, and scheduling windows.
