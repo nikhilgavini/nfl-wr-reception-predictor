@@ -24,6 +24,7 @@ This repository builds **WR Reception O/U Predictor**, an NFL analytics pipeline
 - **Deterministic artifacts:** Save trained pipelines with feature-column manifests (`feature_names.json`) and fail fast if inference columns mismatch.
 
 ## Agent Workflow
-1. Read `SPEC.MD` and `TECH_STACK.MD` before editing pipelines or schemas.
+1. Start each session by reading `docs/STATUS.md`, then the current phase in `docs/PLAN.md`. Read `docs/SPEC.md` and `docs/TECH_STACK.md` before editing pipelines or schemas.
 2. Make small, vertical changes; run `pytest` and `ruff check .` after edits.
 3. When changing feature formulas, re-run backtest evaluation and report any metric regression before merging.
+4. Before ending a session that changed the repo, update `docs/STATUS.md`: current phase, next action, open issues, and a dated log entry. Record only checks that were actually run.
