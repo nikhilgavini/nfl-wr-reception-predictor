@@ -26,7 +26,7 @@ DATA_DIR = Path(os.environ.get("WR_PROPS_DATA_DIR", "data"))
 MODEL_DIR = Path(os.environ.get("WR_PROPS_MODEL_DIR", "models"))
 REFRESH_TIMEOUT = 600  # seconds
 
-DISCLAIMER = "Statistical estimates for analysis"
+DISCLAIMER = "Statistical estimates for analysis. Not financial or betting advice."
 BADGES: dict[str, tuple[str, Literal["green", "orange", "red", "gray"]]] = {
     "good": (":material/check_circle:", "green"),
     "warning": (":material/warning:", "orange"),
