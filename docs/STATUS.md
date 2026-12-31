@@ -5,7 +5,7 @@ _Last updated: 2026-12-31. Update at the end of every session that changes the r
 ## Now
 - **Current phase:** none. All v1 phases are complete
 - **Next action:** enter real lines before kickoff so that predictions can be graded
-- **For the user:** run `scripts/setup_schedule.ps1` to turn on scheduled updates. The task is not registered yet
+- **Scheduled updates:** on since 2026-12-31, through the Windows task `WR Props Daily` on the dev PC
 
 ## Phases
 See [PLAN.md](PLAN.md) for scope and completion criteria.
@@ -24,7 +24,7 @@ Checked on 2026-12-30.
 | Criterion | Evidence |
 |---|---|
 | Leakage tests pass | `test_target_and_future_stats_never_change_features` and `test_backtest_predictions_ignore_the_season_they_predict` pass, with the other 139 tests |
-| Scheduled job works end to end and logs its status | Two forced runs on a copy of the real database: `success` in 11 s each, and the second added no rows. The Windows task itself is not registered, so it has never started a run |
+| Scheduled job works end to end and logs its status | Two forced runs on a copy of the real database: `success` in 11 s each, and the second added no rows. The Windows task started its first run by itself on 2026-12-31 at 08:00 Eastern: `success` |
 | Any active WR loads in under 5 s | 46 of the 170 Week 17 WRs, picked at random: 0.67 s at most, and 0.69 s to price a line. The first page after a start took 6.9 s. Measured with Streamlit's test harness, not a browser |
 
 ## Open questions and known issues
@@ -44,6 +44,11 @@ Checked on 2026-12-30.
   ```
 
 ## Session log
+
+### 2026-12-31: Scheduled updates turned on
+- The user merged pull request #4 and registered the `WR Props Daily` task with `scripts/setup_schedule.ps1`.
+- Its first run, at 08:00 Eastern, ended in `success`: 169 Week 17 predictions, all `unpriced`, and one removed.
+- Only this file changed, so no local checks were run.
 
 ### 2026-12-31: Phase 6 complete
 - The first CI run on GitHub passed all four jobs, as reported by the user: lint, and tests on Linux (Python 3.11 and 3.12) and Windows (3.12).
