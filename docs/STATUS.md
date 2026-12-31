@@ -1,10 +1,10 @@
 # Project Status
 
-_Last updated: 2026-12-30. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
+_Last updated: 2026-12-31. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** all v1 phases are built. Phase 6 stays open until CI passes on GitHub
-- **Next action:** push, then check the first CI run. After that, enter real lines so that predictions can be graded
+- **Current phase:** none. All v1 phases are complete
+- **Next action:** enter real lines before kickoff so that predictions can be graded
 - **For the user:** run `scripts/setup_schedule.ps1` to turn on scheduled updates. The task is not registered yet
 
 ## Phases
@@ -16,7 +16,7 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 - [x] 3. Models
 - [x] 4. Score + schedule
 - [x] 5. Dashboard
-- [ ] 6. Hardening (built; CI has not run on GitHub yet)
+- [x] 6. Hardening
 
 ## Acceptance criteria (SPEC section 7)
 Checked on 2026-12-30.
@@ -44,6 +44,10 @@ Checked on 2026-12-30.
   ```
 
 ## Session log
+
+### 2026-12-31: Phase 6 complete
+- The first CI run on GitHub passed all four jobs, as reported by the user: lint, and tests on Linux (Python 3.11 and 3.12) and Windows (3.12).
+- Only this file changed, so no local checks were run.
 
 ### 2026-12-30: Phase 6, Hardening
 - Added `.github/workflows/ci.yml` (lint, format, types; tests on Linux with Python 3.11 and 3.12 and on Windows with 3.12) and a "Keeping it running" section in the README.
