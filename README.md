@@ -2,7 +2,7 @@
 
 Will a wide receiver finish over or under a given number of catches this week? This project estimates the probability from public NFL data and shows the history behind it in a dashboard.
 
-> **Status: early development.** The full pipeline and the dashboard work on your own computer. Automated checks and a final model comparison are still to come. See [docs/STATUS.md](docs/STATUS.md) for current progress.
+> **Status: version 1 is built.** The full pipeline and the dashboard work on your own computer. It has not been graded against real lines yet. See [docs/STATUS.md](docs/STATUS.md) for current progress.
 
 ## What it does
 
@@ -29,6 +29,8 @@ uv run pytest
 uv run ruff check .
 uv run mypy
 ```
+
+GitHub Actions runs the same checks on every pull request and every push to `main`, on Python 3.11 and 3.12.
 
 Download every supported season into `data/wr_props.duckdb`. Running it again updates the data without creating duplicates:
 
@@ -97,6 +99,21 @@ powershell -ExecutionPolicy Bypass -File scripts\setup_schedule.ps1 -WhatIf
 ```
 
 Output goes to `logs\run.log`. Every run is also recorded in the `runs` table.
+
+## Keeping it running
+
+| When | Do this |
+|---|---|
+| Something looks wrong | Read the status at the top of the dashboard, then the end of `logs\run.log` |
+| The status says "Out of date" | Check that the PC was on and the scheduled task exists, or press **Refresh now** |
+| A run is `partial` | A download failed and older data was scored. The next run tries again |
+| A run is `failed` | Nothing was scored. Fix the error it shows, then run `uv run wr-props run --force` |
+| A new season has its first finished games | Run `uv run wr-props train`. A warning says the model was trained for another season until you do |
+| The code's model inputs changed | Run `uv run wr-props features`, then `uv run wr-props train` |
+
+`wr-props run` exits with 0 for success or nothing to do, 2 for partial and 1 for failed.
+
+**Back up `data/wr_props.duckdb`.** Your lines, predictions and grades exist only there. Everything else can be downloaded or rebuilt. Copy the file while no update is running.
 
 ## If downloads fail
 

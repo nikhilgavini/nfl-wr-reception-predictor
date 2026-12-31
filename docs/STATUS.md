@@ -1,10 +1,10 @@
 # Project Status
 
-_Last updated: 2026-12-30. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
+_Last updated: 2026-12-31. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** 6, Hardening (not started)
-- **Next action:** add CI for tests, lint and types, then compare the two models (see the first open question)
+- **Current phase:** none. All v1 phases are complete
+- **Next action:** enter real lines before kickoff so that predictions can be graded
 - **For the user:** run `scripts/setup_schedule.ps1` to turn on scheduled updates. The task is not registered yet
 
 ## Phases
@@ -16,10 +16,19 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
 - [x] 3. Models
 - [x] 4. Score + schedule
 - [x] 5. Dashboard
-- [ ] 6. Hardening
+- [x] 6. Hardening
+
+## Acceptance criteria (SPEC section 7)
+Checked on 2026-12-30.
+
+| Criterion | Evidence |
+|---|---|
+| Leakage tests pass | `test_target_and_future_stats_never_change_features` and `test_backtest_predictions_ignore_the_season_they_predict` pass, with the other 139 tests |
+| Scheduled job works end to end and logs its status | Two forced runs on a copy of the real database: `success` in 11 s each, and the second added no rows. The Windows task itself is not registered, so it has never started a run |
+| Any active WR loads in under 5 s | 46 of the 170 Week 17 WRs, picked at random: 0.67 s at most, and 0.69 s to price a line. The first page after a start took 6.9 s. Measured with Streamlit's test harness, not a browser |
 
 ## Open questions and known issues
-- Boosted trees are the saved model, but logistic regression did better on clean-season lines of 2.5 and up. Decide in Phase 6; the clean seasons have now been looked at, so later choices need fresh games to confirm them ([models.md](models.md)).
+- The saved model is now the average of boosted trees and logistic regression. The clean seasons had been looked at before it was added, so only games after 2026 Week 16 can confirm it ([models.md](models.md)).
 - The models leave out the five-game averages the spec lists, because they made predictions worse. The columns are still in `features`.
 - Retrain once a new season has games: a model is fitted for one target season, stored in `metadata.json`.
 - Upcoming rows use the weekly roster. In the final Week 16 roster every WR who played was active, but we have not seen how soon before kickoff nflverse lists practice-squad call-ups. A WR listed too late gets no prediction. Until a week's roster is published, the player list is used.
@@ -35,6 +44,17 @@ See [PLAN.md](PLAN.md) for scope and completion criteria.
   ```
 
 ## Session log
+
+### 2026-12-31: Phase 6 complete
+- The first CI run on GitHub passed all four jobs, as reported by the user: lint, and tests on Linux (Python 3.11 and 3.12) and Windows (3.12).
+- Only this file changed, so no local checks were run.
+
+### 2026-12-30: Phase 6, Hardening
+- Added `.github/workflows/ci.yml` (lint, format, types; tests on Linux with Python 3.11 and 3.12 and on Windows with 3.12) and a "Keeping it running" section in the README.
+- Compared the models with paired errors and added their average, `blend`, as a candidate. The existing rule selected it. Log loss fell from 0.6458 to 0.6438 on the development seasons and from 0.6416 to 0.6401 on the clean ones, with no regression in any season ([models.md](models.md)).
+- Retrained the real model and rescored: 170 Week 17 predictions now come from `blend`, all `unpriced`. Feature formulas did not change.
+- Checks: `pytest` (141 passed) on Python 3.12, one process per test file, and on Python 3.11 in a single process from a clean copy of the repo; `ruff check .`, `ruff format --check .` and `mypy` pass on 3.12. All on Windows; Linux was not tested.
+- One earlier Python 3.11 run of `tests/test_models.py`, alongside other jobs in a new environment, ended with no output. Its exit code was not recorded. Five later full runs of that file on 3.11 passed, so the cause is unknown.
 
 ### 2026-12-30: Phase 5, Dashboard
 - Added `app/` (`dashboard.py`, `queries.py`, `charts.py`), `.streamlit/config.toml` (local access only) and `save_manual_line` in `ingest/lines.py`. Start it with `uv run streamlit run app/dashboard.py`.

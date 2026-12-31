@@ -24,7 +24,7 @@ from wr_props.db import store  # noqa: E402
 from wr_props.features.builder import FEATURE_COLUMNS  # noqa: E402
 from wr_props.models import grid as grid_module  # noqa: E402
 from wr_props.models.backtest import LAST_DEVELOPMENT_SEASON, clustered_difference  # noqa: E402
-from wr_props.models.estimators import CANDIDATES, fit_calibrated, predict_over  # noqa: E402
+from wr_props.models.estimators import SINGLE_MODELS, fit_calibrated, predict_over  # noqa: E402
 from wr_props.models.grid import MODEL_COLUMNS, build_grid  # noqa: E402
 from wr_props.models.pipeline import load_rows  # noqa: E402
 from wr_props.models.splits import walk_forward  # noqa: E402
@@ -86,17 +86,17 @@ def main() -> None:
             everything,
             tuple(range(-reach, reach + 1)),
         )
-    jobs = [(m, columns, offsets) for columns, offsets in variants.values() for m in CANDIDATES]
+    jobs = [(m, columns, offsets) for columns, offsets in variants.values() for m in SINGLE_MODELS]
     with ProcessPoolExecutor(args.workers, initializer=start, initargs=(rows,)) as pool:
         results = list(pool.map(predict, jobs))
     first_test = walk_forward(rows["season"].unique().to_list())[0].test
     test = build_grid(rows).filter(pl.col("season") >= first_test, "is_headline")
     y, clusters = test["y_over"].to_numpy(), test["game_id"].to_numpy()
     print(f"{len(y)} games. Change in log loss x1000 vs. reference (+- standard error)")
-    print(f"{'':38}" + "".join(f"{name:>18}" for name in CANDIDATES))
+    print(f"{'':38}" + "".join(f"{name:>18}" for name in SINGLE_MODELS))
     for i, name in enumerate(variants):
         cells = []
-        for k in range(len(CANDIDATES)):
+        for k in range(len(SINGLE_MODELS)):
             change, error = clustered_difference(y, results[2 * i + k], results[k], clusters)
             cells.append(f"{1000 * change:+9.2f} +- {1000 * error:4.2f}")
         if i:

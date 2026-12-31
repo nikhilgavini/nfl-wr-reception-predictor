@@ -1,13 +1,14 @@
-"""The two scikit-learn candidates, their calibration, and the two baselines."""
+"""The scikit-learn candidates, their calibration, and the two baselines."""
 
 import warnings
 from collections.abc import Sequence
+from typing import TypeAlias
 
 import numpy as np
 import polars as pl
 from scipy.special import expit, logit, pdtrc
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, VotingClassifier
 from sklearn.frozen import FrozenEstimator
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
@@ -22,7 +23,12 @@ from wr_props.models.grid import (
     model_matrix,
 )
 
-CANDIDATES = ("logistic", "boosted")
+SINGLE_MODELS = ("logistic", "boosted")
+# The average of the calibrated single models.
+BLEND = "blend"
+CANDIDATES = (*SINGLE_MODELS, BLEND)
+
+Fitted: TypeAlias = CalibratedClassifierCV | VotingClassifier
 BASELINES = ("hit_rate", "poisson")
 # A baseline that claims certainty would get an infinite log loss from a single miss.
 BASELINE_RANGE = (0.01, 0.99)
@@ -51,7 +57,7 @@ def make_pipeline(name: str, columns: Sequence[str] = MODEL_COLUMNS) -> Pipeline
             random_state=0,
         )
         return Pipeline([("model", model)])
-    raise ValueError(f"unknown model {name!r}; choose from {CANDIDATES}")
+    raise ValueError(f"unknown model {name!r}; choose from {SINGLE_MODELS}")
 
 
 def fit_calibrated(
@@ -79,14 +85,29 @@ def fit_calibrated(
     return calibrated
 
 
+def fit_candidates(
+    train: pl.DataFrame, calibrate: pl.DataFrame, columns: Sequence[str] = MODEL_COLUMNS
+) -> dict[str, Fitted]:
+    """Fit every candidate. The blend reuses the fitted single models."""
+    fitted: dict[str, Fitted] = {
+        name: fit_calibrated(name, train, calibrate, columns) for name in SINGLE_MODELS
+    }
+    blend = VotingClassifier(
+        [(name, FrozenEstimator(model)) for name, model in fitted.items()], voting="soft"
+    )
+    # The members are frozen, so this only records the two classes.
+    blend.fit(model_matrix(calibrate, columns), calibrate["y_over"].to_numpy())
+    return fitted | {BLEND: blend}
+
+
 def predict_over(
-    model: CalibratedClassifierCV, rows: pl.DataFrame, columns: Sequence[str] = MODEL_COLUMNS
+    model: Fitted, rows: pl.DataFrame, columns: Sequence[str] = MODEL_COLUMNS
 ) -> np.ndarray:
     """Return the calibrated P(over) for each row."""
     return np.asarray(model.predict_proba(model_matrix(rows, columns))[:, 1])
 
 
-def monotonic_violations(model: CalibratedClassifierCV, rows: pl.DataFrame) -> int:
+def monotonic_violations(model: Fitted, rows: pl.DataFrame) -> int:
     """Count the ``rows`` whose P(over) rises anywhere as the line goes from 0.5 to 10.5."""
     p = predict_over(model, full_line_range(rows)).reshape(rows.height, -1)
     return int((np.diff(p, axis=1) > 1e-9).any(axis=1).sum())
