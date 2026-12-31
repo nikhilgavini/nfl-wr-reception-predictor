@@ -68,6 +68,9 @@ It opens at `http://localhost:8501` and can only be reached from your own comput
 - **Refresh now** does the same as `wr-props run --force`.
 - **Track record** lists graded predictions with their hit rate, Brier score and log loss.
 
+<img width="1548" height="1040" alt="image" src="https://github.com/user-attachments/assets/8b1b5f35-2b43-402f-bd20-e26636c86f8b" />
+<img width="1535" height="1252" alt="image" src="https://github.com/user-attachments/assets/b3a9dec3-ba58-472f-a9a2-6ebafe0dca39" />
+
 ## Weekly predictions
 
 `run` downloads the current season, updates the features, scores every active receiver's next game and grades finished games. In the off-season it does nothing unless you add `--force`:
