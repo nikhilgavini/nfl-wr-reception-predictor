@@ -135,6 +135,7 @@ uv sync --system-certs
 
 | Document | What it covers |
 |---|---|
+| [User guide](docs/user_guide.md) | Commands to run each week and the lines CSV format |
 | [Status](docs/STATUS.md) | Current progress and next step |
 | [Plan](docs/PLAN.md) | Build phases, design decisions and risks |
 | [Spec](docs/SPEC.md) | Requirements and acceptance criteria |
