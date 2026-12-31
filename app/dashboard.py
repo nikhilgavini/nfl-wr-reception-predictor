@@ -26,7 +26,7 @@ DATA_DIR = Path(os.environ.get("WR_PROPS_DATA_DIR", "data"))
 MODEL_DIR = Path(os.environ.get("WR_PROPS_MODEL_DIR", "models"))
 REFRESH_TIMEOUT = 600  # seconds
 
-DISCLAIMER = "Statistical estimates for analysis and learning. Not financial or betting advice."
+DISCLAIMER = "Statistical estimates for analysis"
 BADGES: dict[str, tuple[str, Literal["green", "orange", "red", "gray"]]] = {
     "good": (":material/check_circle:", "green"),
     "warning": (":material/warning:", "orange"),
@@ -553,7 +553,7 @@ def show() -> None:
 
 def main() -> None:
     st.set_page_config("WR Reception O/U", page_icon=":material/sports_football:", layout="wide")
-    st.title("WR receptions: over or under?")
+    st.title("WR Reception O/U Model")
     st.caption(DISCLAIMER)
     if not (DATA_DIR / store.DB_FILENAME).exists():
         st.error(f"No database in `{DATA_DIR}`. Run `wr-props ingest --seasons 2016-2026` first.")
