@@ -46,8 +46,8 @@ Checked on 2026-12-30.
 ## Session log
 
 ### 2026-12-31: Weekly user guide
-- Added `docs/user_guide.md`: the weekly commands and a sample lines CSV. Linked it from the README.
-- Checks: imported the sample CSV and scored it on a scratch copy of the real database; all 5 rows were accepted. Only docs changed, so `pytest` and `ruff` were not run.
+- Added `docs/user_guide.md`: the weekly commands, a sample lines CSV and a glossary of accepted weeks, teams and lines. Linked it from the README.
+- Checks: imported the sample CSV and scored it on a scratch copy of the real database; all 5 rows were accepted. Reopened the 2025 Super Bowl on the scratch copy: week `22` was accepted and `SB` refused. Only docs changed, so `pytest` and `ruff` were not run.
 
 ### 2026-12-31: Worst odds to bet
 - Added "Worst odds to bet" to the prediction card: the calibrated probability as break-even American odds, rounded toward the bettor. The tooltip gives both sides. Updated the README and spec.
