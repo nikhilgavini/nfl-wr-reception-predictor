@@ -63,6 +63,7 @@ It opens at `http://localhost:8501` and can only be reached from your own comput
 - **Receiver** shows the matchup, the estimate and recent games. Pick a season and week, then filter by team or kickoff.
 - **Try a line** to get an estimate without saving anything. **Save line** makes it the one that is graded after the game. Saved lines take priority over imported ones and lock at kickoff.
 - **Confidence** is "Confident" from 58%, "Lean" from 53% and "Toss-up" below that.
+- **Worst odds to bet** turns the probability into break-even American odds, such as -150 for 60%. Worse odds than that imply a higher probability than the estimate.
 - **Edge vs. baseline** compares the estimate with the receiver's own recent hit rate, not with a sportsbook.
 - **Refresh now** does the same as `wr-props run --force`.
 - **Track record** lists graded predictions with their hit rate, Brier score and log loss.

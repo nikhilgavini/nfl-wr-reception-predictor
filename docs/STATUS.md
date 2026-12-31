@@ -45,6 +45,12 @@ Checked on 2026-12-30.
 
 ## Session log
 
+### 2026-12-31: Worst odds to bet
+- Added "Worst odds to bet" to the prediction card: the calibrated probability as break-even American odds, rounded toward the bettor. The tooltip gives both sides. Updated the README and spec.
+- Feature formulas and models did not change, so the backtest was not re-run.
+- Checked in a browser on a scratch copy of the real database: the card fits at 1280 and 1920 pixels wide; at 1100 some of its labels are cut off.
+- Checks: `pytest` (149 passed), `ruff check .`, `ruff format --check .` and `mypy` pass on Python 3.12.
+
 ### 2026-12-31: Scheduled updates turned on
 - The user merged pull request #4 and registered the `WR Props Daily` task with `scripts/setup_schedule.ps1`.
 - Its first run, at 08:00 Eastern, ended in `success`: 169 Week 17 predictions, all `unpriced`, and one removed.

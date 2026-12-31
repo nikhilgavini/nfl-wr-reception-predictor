@@ -35,7 +35,7 @@ Predict whether an NFL Wide Receiver (WR) will finish **OVER** or **UNDER** a ta
 ## 5. Dashboard (Frontend) Requirements
 - **Top Bar:** Season/week selector, last `nflreadpy` sync timestamp, schedule status badge, manual refresh button.
 - **WR Picker:** Searchable WR selector + team filter; shows current team, opponent, kickoff time, and active line.
-- **Prediction Card:** Predicted `OVER` / `UNDER`, calibrated probability, edge vs. baseline hit rate, and confidence tier.
+- **Prediction Card:** Predicted `OVER` / `UNDER`, calibrated probability, worst odds to bet (its break-even American odds), edge vs. baseline hit rate, and confidence tier.
 - **Visualizations:**
   - Game-by-game receptions bar/line chart with a horizontal dashed threshold at `line` and Over/Under markers.
   - Feature breakdown / recent L5 trend strip (targets, catches, target share).

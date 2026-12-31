@@ -1,5 +1,6 @@
 """Everything the dashboard reads and computes, without any Streamlit code."""
 
+import math
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -177,6 +178,20 @@ def load_open_row(data_dir: Path, game_id: str, player_id: str, now: datetime) -
         games = _frame(con, "SELECT * FROM games")
     rows = rows.filter(pl.col("game_id") == game_id, pl.col("player_id") == player_id)
     return add_recent_receptions(rows, history, games)
+
+
+def worst_odds(probability: float) -> str:
+    """Return the worst American odds whose implied probability is at most ``probability``.
+
+    Rounds toward the bettor, so a bet at these odds never needs more than ``probability``.
+    """
+    if not 0 < probability < 1:
+        return "n/a"
+    against = 1 - probability
+    exact = -100 * probability / against if probability > 0.5 else 100 * against / probability
+    # Rounding first keeps float noise from moving a whole number such as -150 to -149.
+    odds = math.ceil(round(exact, 6))
+    return "+100" if odds == -100 else f"{odds:+d}"
 
 
 def estimate(model: TrainedModel | None, row: pl.DataFrame, line: float) -> Estimate:

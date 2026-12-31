@@ -313,11 +313,19 @@ def prediction_card(result: queries.Estimate | None, note: str) -> None:
             return
         arrow = charts.MARKERS[result.pick.lower()]
         st.markdown(f"#### {arrow} {result.pick} {result.line:g} receptions")
-        probability, edge, tier = st.columns(3)
+        probability, odds, edge, tier = st.columns([1.15, 1, 1, 1.25])
         probability.metric(
             "Calibrated probability",
             f"{result.p_pick:.0%}",
             help=f"Over {result.p_over:.0%}, under {1 - result.p_over:.0%}.",
+        )
+        odds.metric(
+            "Worst odds to bet",
+            queries.worst_odds(result.p_pick),
+            help="The break-even American odds for this pick: at anything worse, the odds imply "
+            "a higher probability than the estimate. It is only as good as the estimate. "
+            f"Break-even for over: {queries.worst_odds(result.p_over)}, "
+            f"for under: {queries.worst_odds(1 - result.p_over)}.",
         )
         edge.metric(
             "Edge vs. baseline",

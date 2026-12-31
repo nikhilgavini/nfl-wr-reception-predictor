@@ -203,6 +203,23 @@ def test_chart_marks_results_and_draws_the_line(data: Path) -> None:
     assert (len(unpriced.data), len(unpriced.layout.shapes)) == (1, 0)
 
 
+@pytest.mark.parametrize(
+    ("probability", "odds"),
+    [
+        (0.6, "-150"),
+        (0.574, "-134"),  # exactly -134.7; -135 would need more than 57.4%
+        (0.501, "+100"),
+        (0.5, "+100"),
+        (0.43, "+133"),  # exactly +132.6
+        (0.4, "+150"),
+        (0.0, "n/a"),
+        (1.0, "n/a"),
+    ],
+)
+def test_worst_odds(probability: float, odds: str) -> None:
+    assert queries.worst_odds(probability) == odds
+
+
 # The page
 
 
@@ -255,6 +272,7 @@ def test_page_prices_a_what_if_then_saves_and_removes_it(
     assert not page.exception
     assert "What-if" in text(page)
     assert metrics(page)["Calibrated probability"] == "60%"
+    assert metrics(page)["Worst odds to bet"] == "-150"
     assert metrics(page)["Edge vs. baseline"] == "-15 pts"
     assert metrics(page)["Over 3.5, Last 5"] == "2 of 2"
     assert predictions(data, "status")["star"] == ("unpriced",)
