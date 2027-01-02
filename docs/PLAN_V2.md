@@ -171,6 +171,7 @@ Never let both copies accept lines at once, because they cannot be merged automa
 | The live v1 task runs from this folder, so unfinished v2 code here would reach it | Follow [Working in one folder](#working-in-one-folder) |
 | Two frontends to maintain during the build | No new features in Streamlit from phase 1 on |
 
-## Open questions
-1. Is one shared password enough, or should some people be view-only?
-2. Is plain HTTP on the home network acceptable for now?
+## Settled questions
+Answered by the user on 2027-01-02:
+1. One shared password is enough, with no view-only access. There is one user, who mainly wants to sign in from a phone at home.
+2. Plain HTTP on the home network is acceptable for now.
