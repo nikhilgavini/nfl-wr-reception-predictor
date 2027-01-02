@@ -3,7 +3,7 @@
 _Last updated: 2027-01-02. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** v1 is complete. v2 (FastAPI + React on the Jetson) is planned in [PLAN_V2.md](PLAN_V2.md) and not started
+- **Current phase:** v1 is complete. v2 (FastAPI + React on the Jetson) is planned in [PLAN_V2.md](PLAN_V2.md) on the branch `dev/v2-enhancements`, and not started
 - **Next action:** the user reviews PLAN_V2.md and answers its open questions, then phase 1 starts. Keep entering real lines before kickoff so that predictions can be graded
 - **Scheduled updates:** on since 2026-12-31, through the Windows task `WR Props Daily` on the dev PC. It runs from this folder
 
@@ -50,6 +50,7 @@ Checked on 2026-12-30.
 - Checked the Jetson over SSH without changing it: Ubuntu 24.04 on ARM, Python 3.12, Docker running, 361 GB free, port 80 free. `uv.lock` has ARM Linux wheels for DuckDB, Polars, NumPy, SciPy and scikit-learn. Nothing was installed or run there.
 - Pointed the `WR Props Daily` task back at this folder with `scripts/setup_schedule.ps1`, at the user's request. It had run from `nfl-wr-reception-predictor-prod` since 2027-01-01. The user is deleting that folder.
 - Compared both databases first: this one has every line, prediction and grade in the other, plus four newer lines. The models are identical. The first scheduled run from here is due at 11:00 Eastern and has not been checked.
+- v2 work happens in this folder on `dev/v2-enhancements`, switching back to `main` after each session. Backed up the database to `data/backups/` and made a test copy in `data/v2-test/`; both match the original.
 - No code changed, so `pytest` and `ruff` were not run.
 
 ### 2026-12-31: Weekly user guide

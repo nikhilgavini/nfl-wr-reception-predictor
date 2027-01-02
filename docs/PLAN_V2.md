@@ -79,8 +79,16 @@ Times are sent as UTC with a `Z` and shown in Eastern. A missing line stays `unp
 ### Address
 The app is at `http://<jetson-name>.local`, on port 80, which was free on 2027-01-02. The Jetson already announces its name on the network. Reserve its IP address in the router as a fallback for devices that cannot use `.local` names.
 
+## Working in one folder
+The scheduled v1 task and the dashboard run whatever is checked out here, so:
+- Do v2 work on `dev/v2-enhancements`, and switch back to `main` at the end of every session. Be on `main` to open the dashboard and save real lines.
+- Test only on the copy in `data/v2-test/` (`data/` and `models/` inside it), by passing `--data-dir` and `--model-dir`. Never run v2 code on `data/wr_props.duckdb` before the switch-over.
+- Edit between scheduled runs: every 3 hours from 08:00 to 20:00 Eastern, hourly on Sunday. If one is due, commit and switch to `main` first.
+- Keep `uv.lock` changes compatible with v1, because both branches share `.venv`. Run `uv sync --locked` after switching if the lock file differs.
+- A backup from before v2 is in `data/backups/`.
+
 ## Phases
-One branch and pull request per phase or smaller. Each ends with all checks passing and [STATUS.md](STATUS.md) updated.
+One or more commits per phase on `dev/v2-enhancements`, merged to `main` by pull request. Each phase ends with all checks passing and [STATUS.md](STATUS.md) updated.
 
 | Phase | Build | Done when |
 |---|---|---|
@@ -150,7 +158,7 @@ Never let both copies accept lines at once, because they cannot be merged automa
 | Predictions differ slightly on ARM | Measured in phase 2. If over 1e-9 but no pick changes, accept a documented tolerance; otherwise retrain on the Jetson and rerun the backtest |
 | The season ends in February, before v2 is well used | Replay past weeks on a copy; v1 covers the rest of this season |
 | The Jetson runs short of memory when other services are busy | Memory limit, and a failed update keeps the older predictions |
-| The live v1 task runs from this folder, so unfinished v2 code here would reach it | Keep this folder on `main` and do v2 work in a temporary git worktree. Merge to `main` only when all checks pass and v1 still runs |
+| The live v1 task runs from this folder, so unfinished v2 code here would reach it | Follow [Working in one folder](#working-in-one-folder) |
 | Two frontends to maintain during the build | No new features in Streamlit from phase 1 on |
 
 ## Open questions
