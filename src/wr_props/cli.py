@@ -15,7 +15,8 @@ import uvicorn
 
 from wr_props.api.app import create_app
 from wr_props.api.security import hash_password
-from wr_props.db.store import RunRecord
+from wr_props.db.backup import copy_closed
+from wr_props.db.store import DB_FILENAME, RunRecord
 from wr_props.features.pipeline import run_features
 from wr_props.ingest import nflverse
 from wr_props.ingest.lines import import_lines
@@ -93,6 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--port", type=int, default=8000, help="default: %(default)s")
     serve.add_argument("--no-schedule", action="store_true", help="update only on request")
+    backup = commands.add_parser("backup", help="copy the database while the app is stopped")
+    backup.add_argument("target", type=Path, help="file to create")
     password = commands.add_parser("set-password", help="choose the password for signing in")
     password.add_argument(
         "--env-file",
@@ -108,7 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
             help="where trained models and their reports live "
             f"(default: %(default)s, or set {MODEL_DIR_VARIABLE})",
         )
-    for command in (ingest, features, backtest, train, lines, score, run, serve):
+    for command in (ingest, features, backtest, train, lines, score, run, serve, backup):
         command.add_argument(
             "--data-dir",
             type=Path,
@@ -146,6 +149,8 @@ def _run_command(args: argparse.Namespace) -> int:
         return _report("score", lambda: run_score(args.data_dir, args.model_dir))
     if args.command == "serve":
         return _serve(args)
+    if args.command == "backup":
+        return _backup(args.data_dir / DB_FILENAME, args.target)
     if args.command == "set-password":
         return _set_password(args.env_file)
     nflverse.configure()
@@ -161,6 +166,16 @@ def _serve(args: argparse.Namespace) -> int:
         logger.error("serve failed: %s", exc)
         return 1
     uvicorn.run(app, host=args.host, port=args.port, timeout_graceful_shutdown=10)
+    return 0
+
+
+def _backup(path: Path, target: Path) -> int:
+    try:
+        copy_closed(path, target)
+    except (OSError, duckdb.Error) as exc:
+        logger.error("backup failed: %s", exc)
+        return 1
+    logger.info("saved %s", target)
     return 0
 
 

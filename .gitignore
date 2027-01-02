@@ -8,6 +8,8 @@ __pycache__/
 # Environments and secrets
 .venv/
 .env
+# Which version runs here; written by deploy/
+/.release*
 .streamlit/secrets.toml
 
 # Tool caches

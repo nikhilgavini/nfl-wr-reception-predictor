@@ -4,7 +4,10 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+import duckdb
+
 from wr_props.db import store
+from wr_props.db.backup import back_up_daily
 from wr_props.features.pipeline import run_features
 from wr_props.ingest import nflverse
 from wr_props.ingest.pipeline import run_ingest
@@ -37,7 +40,8 @@ def run_scheduled(
 
     A failed download does not stop scoring from saved data, but the run is then ``partial``.
     It is ``failed`` if nothing could be scored, and ``skipped`` if there was nothing to do.
-    Each step also logs its own row in ``runs``. ``now`` is for tests and replays.
+    Each step also logs its own row in ``runs``. The first run of a day that scores anything
+    also backs up the database. ``now`` is for tests and replays.
     """
     db_path = data_dir / store.DB_FILENAME
     if not db_path.exists():
@@ -55,6 +59,11 @@ def run_scheduled(
             run.warnings.append(f"nothing done: {reason}; use --force to run anyway")
         else:
             _run_steps(run, data_dir, model_dir, season, now, fetch)
+            if run.status != "failed":
+                try:
+                    back_up_daily(data_dir, started)
+                except (duckdb.Error, OSError) as exc:
+                    run.warnings.append(f"no backup was made today: {exc}")
         with store.database(db_path).write() as con:
             store.record_run(con, run, store.utc_now())
     return run

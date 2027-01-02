@@ -3,8 +3,8 @@
 _Last updated: 2027-01-02. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** v2 phases 1 (clean up), 2 (prove the Jetson), 3 (API) and 4 (React) are done on the branch `dev/v2-enhancements`, and stay there until the phase 6 switch-over. v1 on `main` is still the live version
-- **Next action:** start phase 5, deploy. First push phase 4 and check CI, which now has a `web` job. Keep entering real lines before kickoff so that predictions can be graded
+- **Current phase:** v2 phase 5 (deploy). The container and scripts are ready, and nothing is on the Jetson yet. Phases 1 to 4 are done. All of it is on the branch `dev/v2-enhancements`, and stays there until the phase 6 switch-over. v1 on `main` is still the live version
+- **Next action:** push, and check the new `deploy` job in CI. Then install on the Jetson: a read-only deploy key, a copy of the data and models, the password, and a release of the tag `v2.0.0-rc.1`. Then the network checklist and three days of trial. Keep entering real lines before kickoff so that predictions can be graded
 - **Scheduled updates:** on since 2026-12-31, through the Windows task `WR Props Daily` on the dev PC. It runs from this folder
 
 ## Phases
@@ -18,12 +18,14 @@ See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: 
 - [ ] 6. Switch over
 
 ## Open questions and known issues
-- The Jetson cannot read this repo on GitHub: its SSH key is refused. Phase 2 sent the code over SSH instead. Phase 5 builds from a git tag there, so it needs a read-only deploy key or the same workaround.
-- `deploy/Dockerfile` does not build or contain the web pages yet. Phase 5 adds a Node stage and sets `WR_PROPS_WEB_DIR`.
-- The browser walkthrough was run by hand, not in CI. The plan wants a few browser tests there; that is left for phase 5.
+- The Jetson cannot read this repo on GitHub: its SSH key is refused. Phase 2 sent the code over SSH instead. `deploy/release.sh` builds from a git tag there, so it needs a read-only deploy key.
+- The deploy scripts have run only on the PC (x86, Docker Desktop), not on the Jetson or after a reboot. `copy_backup.ps1` has run only against a stand-in for the Jetson, and its weekly task is not registered.
+- The CI job `deploy` has not run yet. It needs GitHub's ARM runners to be available to this repo.
+- Building the image on the dev PC fails behind Norton's HTTPS scanning, unless the base images trust its root certificate. The Jetson does not have this problem.
+- The browser walkthrough was run by hand, not in CI. The plan wants a few browser tests there; that is still to do in phase 5.
 - The pages have been tried in Edge at phone size, not on a real phone.
 - `openapi-typescript`, which makes the TypeScript types, is in maintenance mode, and it holds TypeScript at 5.9. It runs only during development.
-- The API has not been run in the container or on the Jetson, and its memory use has not been measured. That is part of phase 5.
+- The API has not been run on the Jetson, and its memory use there has not been measured.
 - Updates now run inside the API process, because DuckDB lets only one process open the file. An update that crashes Python takes the app down until Docker restarts it. It is not retried before the next scheduled time.
 - Use `uv sync --inexact` on the dev PC to keep Playwright and pytest-xdist, which are in `.venv` but not in `uv.lock`. A plain `uv sync` or `uv remove` uninstalls them.
 - Training has not been run on the Jetson, only features, scoring, grading and updates with the model trained on Windows.
@@ -44,11 +46,19 @@ See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: 
 ## Session log
 Keep entries short, and drop ones that no longer matter. Full v1 entries are in git: `git show 52dd0ae:docs/STATUS.md`.
 
+### 2027-01-02: v2 phase 5, container and scripts
+- The image now contains the web pages. Added `deploy/compose.yaml`, scripts to release, roll back, restore and set the password, and `copy_backup.ps1` for the PC. Updates make a daily backup, and `wr-props backup` copies a database while the app is stopped.
+- `tests/deploy.sh` passed with real containers on the PC: a first and a second release, a broken release that went back by itself, rollback both ways, a restore, a damaged backup, and a restore over a damaged database. For that run the image was built beforehand, because of Norton.
+- It showed that a stop during the app's first second was ignored for 75 s; fixed with `init: true`.
+- A real update on a copy of the data, under the 1 GiB limit, succeeded, used at most 614 MiB and made a 20 MB backup.
+- 222 Python tests, `ruff` and `mypy` passed on Windows. `web/` did not change, so its tests were not run again. The new CI job has not run yet.
+- The Jetson, the live database and the models were not touched.
+
 ### 2027-01-02: v2 phase 4, React
 - Added `web/`: sign-in, week list, receiver and track record pages, made for a phone first. `wr-props serve` serves the built files, and CI has a `web` job that also fails if the TypeScript types no longer match the API.
 - Looked at every page at 390 and 1280 pixels, in light and dark: nothing scrolls sideways, and the browser reported no errors.
 - Went through the parity checklist in Edge at 390 pixels, on a scratch copy of the data: filters, what-if, push chance, save, remove, CSV with a skipped row, a frozen game, a real refresh and signing out. This found that signing out did not show the sign-in page; fixed. `void`, off-season and a partial update do not occur in that data, so only the tests with made-up data cover them.
-- 216 Python tests, 13 frontend tests, `ruff`, `mypy`, ESLint and the TypeScript build passed on Windows. CI has not run on this yet.
+- 216 Python tests, 13 frontend tests, `ruff`, `mypy`, ESLint and the TypeScript build passed on Windows. CI passed 5 of 5 on draft pull request #6.
 - The live database and models were not touched.
 
 ### 2027-01-02: v2 phase 3, API

@@ -2,7 +2,7 @@
 
 v2 replaces the Streamlit page with a FastAPI + React app that runs all the time on a Jetson Orin Nano. Anyone on the home network can open it and sign in. The model, features and predictions stay the same. v1 is described in [PLAN.md](PLAN.md) and [SPEC.md](SPEC.md). Outputs are analytical estimates, not betting advice.
 
-_Status: phases 1 to 4 are done; see [STATUS.md](STATUS.md). Built from `main` only._
+_Status: phases 1 to 4 are done, and phase 5 has started; see [STATUS.md](STATUS.md). Built from `main` only._
 
 ## Done when
 1. A phone or laptop on the home network opens the app by name, signs in, and does everything the v1 dashboard does.
@@ -43,7 +43,7 @@ Phone / laptop ──HTTP──> Jetson: one container
 | `src/wr_props/api/` | Routes, response types, sign-in, job runner |
 | `src/wr_props/{ingest,features,models,scheduler,db}/` | Unchanged in purpose |
 | `web/` | React app |
-| `deploy/` | `Dockerfile`, `compose.yaml`, release, rollback and restore scripts |
+| `deploy/` | `Dockerfile`, `compose.yaml`, scripts to release, roll back, restore and set the password, and the PC's backup copy |
 
 ### API
 | Route | Purpose |
@@ -143,8 +143,25 @@ Every page has its own URL. The top bar keeps the freshness badge and Refresh, a
 ## Running it
 - **Start:** Compose restarts the app after a crash or reboot. A health check covers the API and database.
 - **Limits:** the Jetson also runs other services and has about 7 GB of memory. An update used at most 560 MiB in phase 2 and succeeded under a 1 GiB limit. Start from 1 GiB, and measure again in phase 5 with the API running. v2 does not use the GPU and does not touch the other services.
-- **Backups:** after the first successful update each day, keeping 14 daily and 8 weekly. A weekly copy goes to the Windows PC, because lines, predictions and grades cannot be downloaded again.
-- **Release:** `deploy/release.sh v2.x.y` backs up, builds the tag, restarts and checks health, and goes back to the previous version by itself if the check fails.
+- **Backups:** the app makes one in `data/backups/` after the first update each day that scores anything, keeping 14 daily and 8 weekly. A failed backup shows as a warning in the app. A weekly copy goes to the Windows PC, because lines, predictions and grades cannot be downloaded again. Models are not in the backup; `wr-props train` makes them again.
+- **Release:** `deploy/release.sh v2.x.y` builds the tag, stops the app, saves the database, starts the new version and checks health. If the check fails, the version and data from before come back by themselves.
+
+### Commands
+Run these on the Jetson, in the checkout of this repo. It also holds `data/`, `models/`, `.env` and `.release` (the running and the previous version), which git ignores.
+
+| To | Run |
+|---|---|
+| Set or change the password | `deploy/set_password.sh` |
+| Release a tag, such as `v2.0.0-rc.1` for the trial | `deploy/release.sh v2.0.0-rc.1` |
+| Go back to the version before | `deploy/rollback.sh` |
+| Load a backup | `deploy/restore.sh data/backups/FILE` |
+| See the log | `docker logs --tail 100 wr-props` |
+
+Each saves the database first, except `set_password.sh`. Those copies have `-before-` in their names and are never deleted automatically. If a script is interrupted and the app stays down, run it again.
+
+On the PC, `deploy/copy_backup.ps1` copies the newest daily backup from the Jetson. With `-Register` it does so every week.
+
+For a first installation, copy a database to `data/wr_props.duckdb` and the models to `models/`, set the password, then release.
 - **CI:** the v1 checks, plus frontend lint, types and tests, a few browser tests, and an ARM image build.
 
 ### Network checklist (phase 5)
