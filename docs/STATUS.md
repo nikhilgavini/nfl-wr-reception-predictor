@@ -3,14 +3,14 @@
 _Last updated: 2027-01-02. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** v2 phase 1 (clean up) is built and checked on the branch `dev/v2-enhancements`, but not merged. v1 on `main` is still the live version
-- **Next action:** decide when phase 1 may reach `main` (see the first open issue), then start phase 2, the Jetson. Keep entering real lines before kickoff so that predictions can be graded
+- **Current phase:** v2 phase 1 (clean up) is built and checked on the branch `dev/v2-enhancements`, and stays there until the phase 6 switch-over. v1 on `main` is still the live version
+- **Next action:** start phase 2, the Jetson. Keep entering real lines before kickoff so that predictions can be graded
 - **Scheduled updates:** on since 2026-12-31, through the Windows task `WR Props Daily` on the dev PC. It runs from this folder
 
 ## Phases
 See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: all its phases and the acceptance criteria in SPEC section 7 were met on 2026-12-31 ([PLAN.md](PLAN.md)).
 
-- [x] 1. Clean up (not merged)
+- [x] 1. Clean up
 - [ ] 2. Prove the Jetson
 - [ ] 3. API
 - [ ] 4. React
@@ -18,7 +18,6 @@ See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: 
 - [ ] 6. Switch over
 
 ## Open questions and known issues
-- PLAN_V2.md says to merge each phase to `main`, but also never to run v2 code on the live database before the switch-over. The live task runs `main` from this folder, so merging phase 1 would break the second rule.
 - The saved model is now the average of boosted trees and logistic regression. The clean seasons had been looked at before it was added, so only games after 2026 Week 16 can confirm it ([models.md](models.md)).
 - The models leave out the five-game averages the spec lists, because they made predictions worse. The columns are still in `features`.
 - Retrain once a new season has games: a model is fitted for one target season, stored in `metadata.json`.
@@ -43,6 +42,7 @@ Keep entries short, and drop ones that no longer matter. Full v1 entries are in 
 - On scratch copies, `train` gave the same backtest report as v1, and a windowless `run` with a log file succeeded.
 - 173 tests, `ruff` and `mypy` passed on Windows with Python 3.12. CI has not run on this branch.
 - The live database and models were not touched.
+- Decided: v2 stays on its branch until phase 6, so the live task never runs v2 code early. PLAN_V2.md now says so.
 
 ### 2027-01-02: v2 plan and setup
 - Added [PLAN_V2.md](PLAN_V2.md). It builds on `main` only. Do not use the `docs/production-harness` branch, which the user is removing.

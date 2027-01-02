@@ -88,7 +88,7 @@ The scheduled v1 task and the dashboard run whatever is checked out here, so:
 - A backup from before v2 is in `data/backups/`.
 
 ## Phases
-One or more commits per phase on `dev/v2-enhancements`, merged to `main` by pull request. Each phase ends with all checks passing and [STATUS.md](STATUS.md) updated.
+One or more commits per phase on `dev/v2-enhancements`. Nothing is merged to `main` before the switch-over in phase 6, because the live v1 task runs whatever is on `main` in this folder. Each phase ends with all checks passing and [STATUS.md](STATUS.md) updated.
 
 | Phase | Build | Done when |
 |---|---|---|
@@ -97,7 +97,7 @@ One or more commits per phase on `dev/v2-enhancements`, merged to `main` by pull
 | **3. API** | All routes, sign-in, update job, scheduler | Every route is tested, including signed out. Two refreshes at once produce one run. Lines saved by two clients at once are both kept |
 | **4. React** | The pages below | The parity checklist passes at 390 and 1280 pixels wide, in light and dark |
 | **5. Deploy** | Compose, backups, release and rollback scripts, trial run beside v1 | The network checklist passes, and scheduled updates succeed for three days |
-| **6. Switch over** | Move the live data, turn off the Windows task, delete Streamlit and Plotly, rewrite the README and user guide | The Jetson is the only live copy, and `v2.0.0` is tagged |
+| **6. Switch over** | Turn off the Windows task, move the live data, merge to `main` by pull request, delete Streamlit and Plotly, rewrite the README and user guide | The Jetson is the only live copy, and `v2.0.0` is tagged |
 
 Phase 2 comes early because a numeric difference on ARM is the finding most likely to change the plan.
 
@@ -148,7 +148,8 @@ Every page has its own URL. The top bar keeps the freshness badge and Refresh, a
 2. Turn off the `WR Props Daily` task on the PC and wait for any update to finish.
 3. Copy `data/wr_props.duckdb` and `models/` from this folder, the only live copy.
 4. Compare row counts for lines, predictions and grades, then start v2 and run an update.
-5. Keep that v1 database and the `v1.0.0` tag until two weeks of updates have succeeded. To go back, turn the task on again and re-enter any lines saved since.
+5. Merge `dev/v2-enhancements` to `main` by pull request. Do this only after step 2.
+6. Keep that v1 database and the `v1.0.0` tag until two weeks of updates have succeeded. To go back, check out `v1.0.0` in this folder, turn the task on again and re-enter any lines saved since.
 
 Never let both copies accept lines at once, because they cannot be merged automatically.
 
