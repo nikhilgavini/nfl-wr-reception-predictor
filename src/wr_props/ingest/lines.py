@@ -22,7 +22,7 @@ OPTIONAL = ("team", "player_id", "book_or_source")
 DEFAULT_SOURCE = "csv"
 # Reserved for lines typed into the dashboard, which take priority over every other source.
 MANUAL_SOURCE = "manual"
-MIN_LINE, MAX_LINE = 0.5, 10.5  # the range the models are trained on
+MIN_LINE, MAX_LINE = 0.5, 10.5  # also the range the models are trained on
 
 # Spellings that sportsbooks use for nflverse teams.
 TEAM_ALIASES = CURRENT_TEAM_CODES | {"JAC": "JAX", "WSH": "WAS", "LAR": "LA"}
@@ -120,7 +120,7 @@ def import_lines(data_dir: Path, path: Path, now: datetime | None = None) -> sto
     run = store.RunRecord("lines", now or store.utc_now(), [], sources={"lines": path.name})
     with store.log_failure(db_path, run):
         rows = read_csv(path)
-        with store.connect(db_path) as con:
+        with store.database(db_path).write() as con:
             if not store.has_table(con, "features"):
                 raise ValueError("no features; run `wr-props features` first")
             by_name = defaultdict(list)
@@ -167,7 +167,7 @@ def save_manual_line(
     with store.log_failure(db_path, run):
         if line is not None:
             line = parse_line(str(line))
-        with store.connect(db_path) as con:
+        with store.database(db_path).write() as con:
             # Waiting for the lock takes time, so check the clock again here.
             run.run_timestamp = now or store.utc_now()
             found = [

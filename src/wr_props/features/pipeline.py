@@ -14,11 +14,13 @@ def run_features(data_dir: Path) -> store.RunRecord:
     if not db_path.exists():
         raise FileNotFoundError(f"no database at {db_path}; run `wr-props ingest` first")
     run = store.RunRecord("features", store.utc_now(), [])
-    with store.log_failure(db_path, run), store.connect(db_path) as con:
-        games, players, player_games, team_games, rosters = (
-            con.sql(f"SELECT * FROM {table}").pl()
-            for table in ("games", "players", "player_games", "team_games", "weekly_rosters")
-        )
+    db = store.database(db_path)
+    with store.log_failure(db_path, run):
+        with db.read() as con:
+            games, players, player_games, team_games, rosters = (
+                con.sql(f"SELECT * FROM {table}").pl()
+                for table in ("games", "players", "player_games", "team_games", "weekly_rosters")
+            )
         if player_games.is_empty():
             raise ValueError("no player games; run `wr-props ingest` first")
         run.seasons = sorted(set(games["season"]))
@@ -29,7 +31,7 @@ def run_features(data_dir: Path) -> store.RunRecord:
         )
         rows = build_features(pl.concat([played, upcoming]), games, player_games, team_games)
         run.sources = {"features": "games, players, player_games, team_games, weekly_rosters"}
-        with store.transaction(con):
+        with db.write() as con, store.transaction(con):
             counts = store.replace_features(
                 con, rows.with_columns(run_timestamp=pl.lit(run.run_timestamp))
             )

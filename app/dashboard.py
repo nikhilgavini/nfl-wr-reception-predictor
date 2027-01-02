@@ -1,30 +1,24 @@
 """WR reception over/under dashboard. Start it with ``uv run streamlit run app/dashboard.py``."""
 
-import csv
-import os
-import subprocess
-import sys
-import tempfile
-from collections.abc import Callable
 from datetime import datetime
-from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import duckdb
-import polars as pl
 import streamlit as st
 
 import charts
-import queries
 from wr_props.db import store
-from wr_props.ingest.lines import MAX_LINE, MIN_LINE, import_lines, parse_line, save_manual_line
-from wr_props.models.artifact import MODEL_FILE, ColumnMismatchError, TrainedModel, load_model
+from wr_props.ingest.lines import MAX_LINE, MIN_LINE, parse_line
 from wr_props.models.backtest import HIGH
-from wr_props.models.scoring import run_score
+from wr_props.services import actions, estimates, receivers, status, track_record
+from wr_props.services import weeks as week_list
+from wr_props.services.estimates import Estimate, worst_odds
+from wr_props.services.receivers import PastGame, PreGame, Receiver
+from wr_props.services.text import american_odds, eastern, matchup, week_name
+from wr_props.settings import Settings
 
-DATA_DIR = Path(os.environ.get("WR_PROPS_DATA_DIR", "data"))
-MODEL_DIR = Path(os.environ.get("WR_PROPS_MODEL_DIR", "models"))
-REFRESH_TIMEOUT = 600  # seconds
+SETTINGS = Settings.from_env()
+DATA_DIR, MODEL_DIR = SETTINGS.data_dir, SETTINGS.model_dir
 
 DISCLAIMER = "Statistical estimates for analysis. Not financial or betting advice."
 BADGES: dict[str, tuple[str, Literal["green", "orange", "red", "gray"]]] = {
@@ -40,101 +34,23 @@ SOURCES = {"manual": "entered by hand"}
 
 
 @st.cache_data(max_entries=4, show_spinner=False)
-def weeks(version: int) -> pl.DataFrame:
-    return queries.load_weeks(DATA_DIR)
+def weeks(version: int) -> list[week_list.Week]:
+    return week_list.load_weeks(DATA_DIR)
 
 
 @st.cache_data(max_entries=32, show_spinner=False)
-def game_log(version: int, player_id: str, before: datetime) -> pl.DataFrame:
-    return queries.load_game_log(DATA_DIR, player_id, before)
+def game_log(version: int, player_id: str, before: datetime) -> list[PastGame]:
+    return receivers.load_game_log(DATA_DIR, player_id, before)
 
 
 @st.cache_data(max_entries=32, show_spinner=False)
-def features(version: int, game_id: str, player_id: str) -> dict[str, Any]:
-    return queries.load_features(DATA_DIR, game_id, player_id)
+def pre_game(version: int, game_id: str, player_id: str) -> PreGame | None:
+    return receivers.load_pre_game(DATA_DIR, game_id, player_id)
 
 
-@st.cache_resource(max_entries=1, show_spinner=False)
-def saved_model(directory: Path, version: int) -> TrainedModel:
-    return load_model(directory)
-
-
-def current_model() -> tuple[TrainedModel | None, str | None]:
-    """Return the trained model, or None and the reason there is none."""
-    try:
-        return saved_model(MODEL_DIR, (MODEL_DIR / MODEL_FILE).stat().st_mtime_ns), None
-    except FileNotFoundError:
-        return None, "there is no trained model; run `wr-props train`"
-    except ColumnMismatchError as exc:
-        return None, str(exc)
-
-
-# Actions. Each leaves a message for the next page run.
-
-
-def notify(level: str, text: str) -> None:
-    st.session_state.setdefault("messages", []).append((level, text))
-
-
-def refresh() -> None:
-    """Run the scheduled job in its own process, so a crash cannot take the page down."""
-    command = [sys.executable, "-m", "wr_props.cli", "run", "--force"]
-    command += ["--data-dir", str(DATA_DIR), "--model-dir", str(MODEL_DIR)]
-    try:
-        done = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=os.environ | {"PYTHONIOENCODING": "utf-8"},
-            timeout=REFRESH_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired:
-        notify("error", f"The update was stopped after {REFRESH_TIMEOUT // 60} minutes.")
-        return
-    if done.returncode == 0:
-        notify("success", "Data and predictions updated.")
-    elif done.returncode == 2:
-        notify("warning", f"Updated with gaps:\n\n```\n{done.stderr.strip()}\n```")
-    else:
-        notify("error", f"The update failed:\n\n```\n{done.stderr.strip()}\n```")
-
-
-def change_lines(job: Callable[[], store.RunRecord], success: str) -> None:
-    """Run ``job``, then score again so the saved prediction uses the new lines."""
-    with queries.DB_LOCK:
-        try:
-            run = job()
-        except (ValueError, OSError, csv.Error, duckdb.Error) as exc:
-            notify("error", f"No line was changed: {exc}")
-            return
-        for warning in run.warnings:
-            notify("warning", warning)
-        try:
-            for warning in run_score(DATA_DIR, MODEL_DIR).warnings:
-                notify("warning", warning)
-        except (ValueError, OSError, duckdb.Error) as exc:
-            notify("error", f"{success} But predictions could not be updated: {exc}")
-            return
-    notify("success", success)
-
-
-def upload(file: Any) -> None:
-    """Import an uploaded CSV file and report how many lines it had."""
-    counts: dict[str, int] = {}
-
-    def job() -> store.RunRecord:
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "upload.csv"
-            path.write_bytes(file.getvalue())
-            run = import_lines(DATA_DIR, path)
-        counts.update(run.row_counts["reception_lines"])
-        return run
-
-    change_lines(job, "The file was read and predictions were updated.")
-    if counts:
-        notify("info", f"{counts['received']} lines saved, {counts['skipped']} rows skipped.")
+def notify(*messages: actions.Message) -> None:
+    """Keep ``messages`` for the next page run."""
+    st.session_state.setdefault("messages", []).extend(messages)
 
 
 # Page sections
@@ -143,51 +59,50 @@ def upload(file: Any) -> None:
 def top_bar(version: int, now: datetime) -> tuple[int, int]:
     """Show the week selector and sync status. Returns the chosen season and week."""
     table = weeks(version)
-    default_season, default_week = queries.default_week(table, now)
+    default = week_list.default_week(table, now)
     season_box, week_box, status_box, button_box = st.columns(
         [1, 1.3, 3, 1.2], vertical_alignment="bottom"
     )
-    seasons = table["season"].unique().sort(descending=True).to_list()
-    season = season_box.selectbox("Season", seasons, index=seasons.index(default_season))
-    rounds = table.filter(pl.col("season") == season)
-    names = {r["week"]: queries.week_name(r["week"], r["game_type"]) for r in rounds.to_dicts()}
+    seasons = sorted({w.season for w in table}, reverse=True)
+    season = season_box.selectbox("Season", seasons, index=seasons.index(default.season))
+    names = {w.week: week_name(w.week, w.game_type) for w in table if w.season == season}
     options = list(names)
-    chosen = default_week if season == default_season else options[-1]
+    chosen = default.week if season == default.season else options[-1]
     week = week_box.selectbox(
         "Week", options, index=options.index(chosen), format_func=names.__getitem__
     )
 
-    status = queries.load_sync_status(DATA_DIR, now)
-    icon, color = BADGES[status.level]
+    sync = status.load_sync_status(DATA_DIR, now)
+    icon, color = BADGES[sync.level]
     with status_box:
-        st.badge(status.label, icon=icon, color=color, help=status.detail)
-        synced = queries.eastern(status.last_sync) if status.last_sync else "never"
-        scored = queries.eastern(status.last_scored) if status.last_scored else "never"
+        st.badge(sync.label, icon=icon, color=color, help=sync.detail)
+        synced = eastern(sync.last_sync) if sync.last_sync else "never"
+        scored = eastern(sync.last_scored) if sync.last_scored else "never"
         st.caption(f"nflverse data: {synced} · Predictions: {scored}")
     if button_box.button("Refresh now", icon=":material/refresh:", width="stretch"):
         with st.spinner("Downloading and scoring. This usually takes under a minute."):
-            refresh()
+            notify(actions.run_update(DATA_DIR, MODEL_DIR))
         st.rerun()
-    if status.messages:
-        with st.expander(f"Details of the last update ({len(status.messages)})"):
-            for message in status.messages:
+    if sync.messages:
+        with st.expander(f"Details of the last update ({len(sync.messages)})"):
+            for message in sync.messages:
                 st.text(message)
     return season, week
 
 
-def pick_wr(board: pl.DataFrame) -> dict[str, Any] | None:
-    """Show the team, slate and WR selectors. Returns the chosen board row."""
+def pick_wr(board: list[Receiver]) -> Receiver | None:
+    """Show the team, slate and WR selectors. Returns the chosen WR."""
     team_box, slate_box, wr_box = st.columns([1, 1.6, 2.6])
-    team = team_box.selectbox("Team", ["All teams", *board["team"].unique().sort()])
+    team = team_box.selectbox("Team", ["All teams", *sorted({wr.team for wr in board})])
     if team != "All teams":
-        board = board.filter(pl.col("team") == team)
-    kickoffs = board["kickoff_utc"].unique().sort().to_list()
+        board = [wr for wr in board if wr.team == team]
+    kickoffs = sorted({wr.kickoff_utc for wr in board})
     slate = slate_box.selectbox(
-        "Kickoff", [None, *kickoffs], format_func=lambda k: queries.eastern(k) if k else "All games"
+        "Kickoff", [None, *kickoffs], format_func=lambda k: eastern(k) if k else "All games"
     )
     if slate:
-        board = board.filter(pl.col("kickoff_utc") == slate)
-    rows = {(r["game_id"], r["player_id"]): r for r in board.to_dicts()}
+        board = [wr for wr in board if wr.kickoff_utc == slate]
+    rows = {(wr.game_id, wr.player_id): wr for wr in board}
     # Keep the same WR when the week changes, if they have a game in it.
     previous = st.session_state.get("wr")
     if previous and previous not in rows:
@@ -197,45 +112,45 @@ def pick_wr(board: pl.DataFrame) -> dict[str, Any] | None:
         "Wide receiver",
         list(rows),
         key="wr",
-        format_func=lambda key: f"{rows[key]['name']} ({rows[key]['team']})",
+        format_func=lambda key: f"{rows[key].name} ({rows[key].team})",
         placeholder="Type a name",
     )
     return rows.get(chosen) if chosen else None
 
 
-def injury_text(wr: dict[str, Any]) -> str:
+def injury_text(wr: Receiver) -> str:
     """Describe the injury report without ever guessing a status."""
-    if wr["report_fetched_at"] is None:
+    if wr.report_fetched_at is None:
         return "Injury report: none in our data for this week"
-    fetched = f"fetched {queries.eastern(wr['report_fetched_at'])}"
-    parts = [p for p in (wr["report_status"], wr["practice_status"]) if p]
+    fetched = f"fetched {eastern(wr.report_fetched_at)}"
+    parts = [p for p in (wr.report_status, wr.practice_status) if p]
     return f"Injury report: {', '.join(parts) or 'no status listed'} ({fetched})"
 
 
-def header(wr: dict[str, Any]) -> None:
-    st.subheader(f"{wr['name']} · {wr['team']} {queries.matchup(wr)}")
-    facts = [queries.eastern(wr["kickoff_utc"])]
-    if wr["roster_status"]:
-        facts.append(f"Roster status: {wr['roster_status']}")
+def header(wr: Receiver) -> None:
+    st.subheader(f"{wr.name} · {wr.team} {matchup(wr)}")
+    facts = [eastern(wr.kickoff_utc)]
+    if wr.roster_status:
+        facts.append(f"Roster status: {wr.roster_status}")
     st.caption(" · ".join([*facts, injury_text(wr)]))
-    if wr["receptions"] is not None:
-        catches = f"{wr['receptions']} catch{'' if wr['receptions'] == 1 else 'es'}"
-        graded = f" · graded **{wr['result']}**" if wr["result"] else ""
+    if wr.receptions is not None:
+        catches = f"{wr.receptions} catch{'' if wr.receptions == 1 else 'es'}"
+        graded = f" · graded **{wr.result}**" if wr.result else ""
         st.markdown(f"Final result: **{catches}**{graded}")
-    elif wr["result"] == "void":
+    elif wr.result == "void":
         st.markdown("Did not play on offense · graded **void**")
 
 
-def line_entry(wr: dict[str, Any], is_open: bool) -> float | None:
+def line_entry(wr: Receiver, is_open: bool) -> float | None:
     """Show the active line and the line input. Returns the line to look at, if any."""
-    active = wr["active_line"] if is_open else wr["predicted_line"]
-    source = wr["active_source"] if is_open else wr["predicted_source"]
+    active = wr.active_line if is_open else wr.predicted_line
+    source = wr.active_source if is_open else wr.predicted_source
     if active is None:
         st.markdown("Active line: **none (unpriced)**")
     else:
-        st.markdown(f"Active line: **{active:g}** ({SOURCES.get(source, source)})")
+        st.markdown(f"Active line: **{active:g}** ({SOURCES.get(source or '', source)})")
     # The active line is part of the key, so the input follows it when it changes.
-    key = f"{wr['game_id']}-{wr['player_id']}-{active}-{source}"
+    key = f"{wr.game_id}-{wr.player_id}-{active}-{source}"
     typed = st.number_input(
         "Try a line",
         min_value=MIN_LINE,
@@ -257,54 +172,19 @@ def line_entry(wr: dict[str, Any], is_open: bool) -> float | None:
         save, remove = st.columns(2)
         unchanged = line is None or (line == active and source == "manual")
         if save.button("Save line", disabled=unchanged, width="stretch", key=f"save-{key}"):
-            change_lines(
-                lambda: save_manual_line(DATA_DIR, wr["game_id"], wr["player_id"], line),
-                f"Saved {line:g} for {wr['name']}.",
-            )
+            assert line is not None  # the button is disabled without one
+            notify(*actions.save_line(DATA_DIR, MODEL_DIR, wr, line))
             st.rerun()
         if source == "manual" and remove.button(
             "Remove line", width="stretch", key=f"remove-{key}"
         ):
-            change_lines(
-                lambda: save_manual_line(DATA_DIR, wr["game_id"], wr["player_id"], None),
-                f"Removed your line for {wr['name']}.",
-            )
+            notify(*actions.remove_line(DATA_DIR, MODEL_DIR, wr))
             st.rerun()
         st.caption("A saved line sets the prediction that is graded after the game.")
     return line
 
 
-def find_estimate(
-    wr: dict[str, Any], line: float | None, is_open: bool, now: datetime
-) -> tuple[queries.Estimate | None, str]:
-    """Return the estimate at ``line`` and a sentence on where it comes from or why not."""
-    saved = queries.saved_estimate(wr)
-    if line is None:
-        if wr["status"] is None and not is_open:
-            return None, "No prediction was made for this game."
-        if not is_open:
-            return None, "Unpriced: no line was saved before kickoff."
-        return None, "Unpriced: enter a line to see an estimate."
-    if saved and saved.line == line and (is_open is False or wr["active_line"] == line):
-        when = f"Saved prediction from {queries.eastern(wr['predicted_at'])}."
-        return saved, when if is_open else f"{when} Frozen at kickoff."
-    if not is_open:
-        if saved:
-            return None, f"The prediction froze at kickoff with a line of {saved.line:g}."
-        return None, "This game was not priced before kickoff, so there is no estimate."
-    model, problem = current_model()
-    row = queries.load_open_row(DATA_DIR, wr["game_id"], wr["player_id"], now)
-    if row.is_empty():
-        return None, "This game can no longer be priced."
-    note = "What-if estimate. It is not saved."
-    if wr["active_line"] == line:
-        note = "This line has not been scored yet. The next update will save the prediction."
-    if problem:
-        note += f" It shows the baseline hit rate, not a model, because {problem}."
-    return queries.estimate(model, row, line), note
-
-
-def prediction_card(result: queries.Estimate | None, note: str) -> None:
+def prediction_card(result: Estimate | None, note: str) -> None:
     with st.container(border=True):
         if result is None:
             st.markdown("#### No estimate")
@@ -321,11 +201,11 @@ def prediction_card(result: queries.Estimate | None, note: str) -> None:
         )
         odds.metric(
             "Worst odds to bet",
-            queries.worst_odds(result.p_pick),
+            american_odds(worst_odds(result.p_pick)),
             help="The break-even American odds for this pick: at anything worse, the odds imply "
             "a higher probability than the estimate. It is only as good as the estimate. "
-            f"Break-even for over: {queries.worst_odds(result.p_over)}, "
-            f"for under: {queries.worst_odds(1 - result.p_over)}.",
+            f"Break-even for over: {american_odds(worst_odds(result.p_over))}, "
+            f"for under: {american_odds(worst_odds(1 - result.p_over))}.",
         )
         edge.metric(
             "Edge vs. baseline",
@@ -336,7 +216,7 @@ def prediction_card(result: queries.Estimate | None, note: str) -> None:
         tier.metric(
             "Confidence",
             result.tier,
-            help=f"Confident: {HIGH:.0%} or more. Lean: {queries.LEAN:.0%} or more. "
+            help=f"Confident: {HIGH:.0%} or more. Lean: {estimates.LEAN:.0%} or more. "
             "Toss-up: anything lower.",
         )
         if result.p_push > 0:
@@ -353,23 +233,23 @@ def rounded(share: float | None) -> float | None:
     return None if share is None else round(share, 2)
 
 
-def history(log: pl.DataFrame, line: float | None, theme: str) -> None:
+def history(log: list[PastGame], line: float | None, theme: str) -> None:
     st.markdown("#### Game log")
-    if log.is_empty():
+    if not log:
         st.info("No earlier games in the data, which starts in 2016.")
         return
     if line is not None:
-        season = log["season"][-1]
+        season = log[-1].season
         groups = (
-            ("Last 5", log.tail(5)),
-            ("Last 10", log.tail(10)),
-            (f"{season} season", log.filter(pl.col("season") == season)),
+            ("Last 5", log[-5:]),
+            ("Last 10", log[-10:]),
+            (f"{season} season", [g for g in log if g.season == season]),
         )
         for column, (name, games) in zip(st.columns(3), groups, strict=True):
-            overs = games.filter(pl.col("receptions") > line).height
-            column.metric(f"Over {line:g}, {name}", f"{overs} of {games.height}")
+            overs = sum(g.receptions > line for g in games)
+            column.metric(f"Over {line:g}, {name}", f"{overs} of {len(games)}")
     count = st.segmented_control("Games shown", [10, 20, 40], default=10) or 10
-    shown = log.tail(count)
+    shown = log[-count:]
     st.plotly_chart(
         charts.reception_chart(shown, line, theme),
         theme=None,
@@ -387,20 +267,19 @@ def history(log: pl.DataFrame, line: float | None, theme: str) -> None:
     )
     st.caption("Only games before the selected one. Games the WR missed are left out.")
     with st.expander("Games as a table"):
-        table = queries.with_results(shown, line) if line is not None else shown
         rows = [
             {
-                "Season": g["season"],
-                "Week": g["week"],
-                "Opponent": queries.matchup(g),
-                "Targets": g["targets"],
-                "Catches": g["receptions"],
-                "Yards": g["receiving_yards"],
-                "Target share": rounded(g["target_share"]),
-                "Snap share": rounded(g["offense_pct"]),
+                "Season": g.season,
+                "Week": g.week,
+                "Opponent": matchup(g),
+                "Targets": g.targets,
+                "Catches": g.receptions,
+                "Yards": g.receiving_yards,
+                "Target share": rounded(g.target_share),
+                "Snap share": rounded(g.offense_pct),
             }
-            | ({f"vs. {line:g}": g["result"]} if line is not None else {})
-            for g in reversed(table.to_dicts())
+            | ({f"vs. {line:g}": g.result(line)} if line is not None else {})
+            for g in reversed(shown)
         ]
         percent = st.column_config.NumberColumn(format="percent")
         st.dataframe(
@@ -429,70 +308,70 @@ FEATURE_ROWS = (
 WINDOWS = {"Last 3": "l3", "Last 5": "l5", "Last 10": "l10", "Season": "season"}
 
 
-def feature_breakdown(values: dict[str, Any]) -> None:
-    if not values:
+def feature_breakdown(values: PreGame | None) -> None:
+    if values is None:
         return
     with st.expander("Pre-game averages behind the estimate"):
         rows = []
         for label, name, fmt in FEATURE_ROWS:
-            cells = {w: values.get(f"{name}_{suffix}") for w, suffix in WINDOWS.items()}
+            cells = {w: values.averages[name][key] for w, key in WINDOWS.items()}
             rows.append(
                 {"Average": label}
                 | {w: "–" if v is None else fmt.format(v) for w, v in cells.items()}
             )
         st.dataframe(rows, hide_index=True)
         facts = []
-        if values["team_spread"] is not None:
-            facts.append(f"Team spread: {0 - values['team_spread']:+g}")
-        if values["total_line"] is not None:
-            facts.append(f"Game total: {values['total_line']:g}")
-        if values["rest_days"] is not None:
-            facts.append(f"Days of rest: {values['rest_days']}")
+        if values.team_spread is not None:
+            facts.append(f"Team spread: {0 - values.team_spread:+g}")
+        if values.total_line is not None:
+            facts.append(f"Game total: {values.total_line:g}")
+        if values.rest_days is not None:
+            facts.append(f"Days of rest: {values.rest_days}")
         st.caption(" · ".join([*facts, "The model does not use the last-5 averages."]))
 
 
-def track_record(season: int) -> None:
+def graded_picks(season: int) -> None:
     st.markdown(f"#### Graded predictions, {season}")
-    graded = queries.load_track_record(DATA_DIR, season)
-    result = queries.summarize(graded)
-    if graded.is_empty():
+    graded = track_record.load_track_record(DATA_DIR, season)
+    result = track_record.summarize(graded)
+    if not graded:
         st.info(
             "Nothing graded yet. Predictions with a saved line are graded once the game is final."
         )
-    elif result["games"]:
+    elif result.games:
         hit, confident, brier, loss = st.columns(4)
-        n = result["games"]
-        hit.metric(f"Hit rate ({n} games)", f"{result['hit_rate']:.0%}")
-        rate = result["confident_hit_rate"]
+        n = result.games
+        hit.metric(f"Hit rate ({n} games)", f"{result.hit_rate:.0%}")
+        rate = result.confident_hit_rate
         confident.metric(
-            f"Confident picks ({result['confident']} games)", "–" if rate is None else f"{rate:.0%}"
+            f"Confident picks ({result.confident} games)", "–" if rate is None else f"{rate:.0%}"
         )
-        brier.metric("Brier score", f"{result['brier']:.3f}", help="Lower is better. 50/50: 0.250.")
-        loss.metric("Log loss", f"{result['log_loss']:.3f}", help="Lower is better. 50/50: 0.693.")
+        brier.metric("Brier score", f"{result.brier:.3f}", help="Lower is better. 50/50: 0.250.")
+        loss.metric("Log loss", f"{result.log_loss:.3f}", help="Lower is better. 50/50: 0.693.")
         st.caption(
-            f"Always picking the under would have hit {result['under_rate']:.0%}. "
+            f"Always picking the under would have hit {result.under_rate:.0%}. "
             + ("With fewer than 100 games these numbers are mostly luck." if n < 100 else "")
         )
-    if not graded.is_empty():
-        st.caption(f"Left out of the metrics: {result['push']} pushes, {result['void']} voids.")
+    if graded:
+        st.caption(f"Left out of the metrics: {result.pushes} pushes, {result.voids} voids.")
         rows = [
             {
-                "Week": g["week"],
-                "WR": g["name"],
-                "Game": f"{g['team']} vs. {g['opponent']}",
-                "Line": g["line"],
-                "Source": g["book_or_source"],
-                "Pick": g["pick"],
-                "P(over)": rounded(g["p_over"]),
-                "Catches": g["receptions"],
-                "Result": g["result"],
-                "Correct": {True: "yes", False: "no", None: "–"}[g["hit"]],
+                "Week": g.week,
+                "WR": g.name,
+                "Game": f"{g.team} vs. {g.opponent}",
+                "Line": g.line,
+                "Source": g.book_or_source,
+                "Pick": g.pick,
+                "P(over)": rounded(g.p_over),
+                "Catches": g.receptions,
+                "Result": g.result,
+                "Correct": {True: "yes", False: "no", None: "–"}[g.hit],
             }
-            for g in graded.to_dicts()
+            for g in graded
         ]
         percent = st.column_config.NumberColumn(format="percent")
         st.dataframe(rows, hide_index=True, column_config={"P(over)": percent})
-    model, problem = current_model()
+    model, problem = estimates.current_model(MODEL_DIR)
     if model is None:
         st.warning(f"No model details: {problem}.")
         return
@@ -520,7 +399,7 @@ def upload_section() -> None:
                 if file is None:
                     st.warning("Choose a file first.")
                 else:
-                    upload(file)
+                    notify(*actions.import_csv(DATA_DIR, MODEL_DIR, file.getvalue()))
                     st.rerun()
 
 
@@ -528,27 +407,27 @@ def show() -> None:
     now = store.utc_now()
     version = (DATA_DIR / store.DB_FILENAME).stat().st_mtime_ns
     season, week = top_bar(version, now)
-    for level, text in st.session_state.pop("messages", []):
-        getattr(st, level)(text)
+    for message in st.session_state.pop("messages", []):
+        getattr(st, message.level)(message.text)
     theme = "dark" if st.context.theme.type == "dark" else "light"
     receiver, record = st.tabs(["Receiver", "Track record"])
     with receiver:
-        wr = pick_wr(queries.load_board(DATA_DIR, season, week, now))
+        wr = pick_wr(receivers.load_receivers(DATA_DIR, season, week, now))
         if wr is None:
             st.info("No wide receivers match these filters.")
         else:
-            is_open = wr["kickoff_utc"] > now and not wr["final"]
+            is_open = wr.is_open(now)
             header(wr)
             entry, card = st.columns([1, 2.2], gap="large")
             with entry:
                 line = line_entry(wr, is_open)
             with card:
-                prediction_card(*find_estimate(wr, line, is_open, now))
-            history(game_log(version, wr["player_id"], wr["kickoff_utc"]), line, theme)
-            feature_breakdown(features(version, wr["game_id"], wr["player_id"]))
+                prediction_card(*estimates.find_estimate(DATA_DIR, MODEL_DIR, wr, line, now))
+            history(game_log(version, wr.player_id, wr.kickoff_utc), line, theme)
+            feature_breakdown(pre_game(version, wr.game_id, wr.player_id))
         upload_section()
     with record:
-        track_record(season)
+        graded_picks(season)
 
 
 def main() -> None:

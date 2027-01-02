@@ -160,7 +160,7 @@ def source() -> FakeNflverse:
 
 
 def query(data_dir: Path, sql: str) -> list[tuple[Any, ...]]:
-    with store.connect(data_dir / store.DB_FILENAME, read_only=True) as con:
+    with store.database(data_dir / store.DB_FILENAME).read() as con:
         return con.execute(sql).fetchall()
 
 
@@ -330,7 +330,7 @@ def test_check_schema_rejects_bad_keys(source: FakeNflverse) -> None:
 
 def test_lines_are_keyed_by_source(tmp_path: Path) -> None:
     insert = "INSERT INTO reception_lines VALUES (2024, 1, 'g', 'p', 4.5, ?, now()::TIMESTAMP)"
-    with store.connect(tmp_path / store.DB_FILENAME) as con:
+    with store.database(tmp_path / store.DB_FILENAME).write() as con:
         con.execute(insert, ["manual"])
         con.execute(insert, ["csv"])
         with pytest.raises(duckdb.ConstraintException):
@@ -347,8 +347,11 @@ def test_connect_retries_when_locked(tmp_path: Path, monkeypatch: pytest.MonkeyP
         return real(*args, **kwargs)
 
     monkeypatch.setattr(duckdb, "connect", flaky)
-    with store.connect(tmp_path / store.DB_FILENAME, delay=0) as con:
+    db = store.database(tmp_path / store.DB_FILENAME)
+    db.open(delay=0)
+    with db.read() as con:
         assert store.count_rows(con, "games") == 0
+    db.close()
     assert len(calls) == 2
 
 

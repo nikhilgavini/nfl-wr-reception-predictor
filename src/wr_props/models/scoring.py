@@ -117,7 +117,7 @@ def run_score(data_dir: Path, model_dir: Path, now: datetime | None = None) -> s
     run = store.RunRecord("score", now or store.utc_now(), [])
     with store.log_failure(db_path, run):
         model = load_model(model_dir)
-        with store.connect(db_path) as con:
+        with store.database(db_path).write() as con:
             if not store.has_table(con, "features"):
                 raise ValueError("no features; run `wr-props features` first")
             # Loading and waiting for the lock take time, so check the clock again here.

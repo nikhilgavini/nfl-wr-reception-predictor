@@ -1,10 +1,10 @@
 """Command-line entry point for ``wr-props``."""
 
 import argparse
+import logging
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
-from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 
@@ -13,9 +13,13 @@ from wr_props.features.pipeline import run_features
 from wr_props.ingest import nflverse
 from wr_props.ingest.lines import import_lines
 from wr_props.ingest.pipeline import run_ingest
-from wr_props.models.pipeline import REPORT_FILE, run_models
+from wr_props.models.pipeline import LATEST_DIR, REPORT_FILE, run_models
 from wr_props.models.scoring import run_score
 from wr_props.scheduler.runner import run_scheduled
+from wr_props.settings import DATA_DIR_VARIABLE, MODEL_DIR_VARIABLE, Settings
+
+# Not __name__, which is __main__ when this runs as a command.
+logger = logging.getLogger("wr_props.cli")
 
 # Scripts can tell a run with gaps from a clean one and from one that produced nothing.
 EXIT_CODES = {"success": 0, "skipped": 0, "partial": 2}
@@ -37,6 +41,7 @@ def parse_seasons(text: str) -> list[int]:
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the ``wr-props`` argument parser."""
+    settings = Settings.from_env()
     parser = argparse.ArgumentParser(
         prog="wr-props",
         description="NFL WR reception over/under estimates. For analysis only, not betting advice.",
@@ -72,15 +77,17 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--model-dir",
             type=Path,
-            default=Path("models"),
-            help="where the trained model and its report live (default: %(default)s)",
+            default=settings.model_dir,
+            help="where trained models and their reports live "
+            f"(default: %(default)s, or set {MODEL_DIR_VARIABLE})",
         )
     for command in (ingest, features, backtest, train, lines, score, run):
         command.add_argument(
             "--data-dir",
             type=Path,
-            default=Path("data"),
-            help="where the database and raw snapshots live (default: %(default)s)",
+            default=settings.data_dir,
+            help="where the database and raw snapshots live "
+            f"(default: %(default)s, or set {DATA_DIR_VARIABLE})",
         )
     return parser
 
@@ -88,6 +95,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return the process exit code."""
     args = build_parser().parse_args(argv)
+    log_file = getattr(args, "log_file", None)
+    with _output_to(log_file), _logging(timestamps=log_file is not None):
+        return _run_command(args)
+
+
+def _run_command(args: argparse.Namespace) -> int:
     if args.command == "ingest":
         nflverse.configure()
         seasons = [season for group in args.seasons for season in group]
@@ -98,22 +111,44 @@ def main(argv: Sequence[str] | None = None) -> int:
         train = args.command == "train"
         code = _report(args.command, lambda: run_models(args.data_dir, args.model_dir, train=train))
         if code == 0:
-            print(f"report: {args.model_dir / REPORT_FILE}")
+            logger.info("report: %s", args.model_dir / LATEST_DIR / REPORT_FILE)
         return code
     if args.command == "lines":
         return _report("lines", lambda: import_lines(args.data_dir, args.csv))
     if args.command == "score":
         return _report("score", lambda: run_score(args.data_dir, args.model_dir))
-    with _output_to(args.log_file):
-        nflverse.configure()
-        return _report(
-            "run", lambda: run_scheduled(args.data_dir, args.model_dir, force=args.force)
-        )
+    nflverse.configure()
+    return _report("run", lambda: run_scheduled(args.data_dir, args.model_dir, force=args.force))
+
+
+@contextmanager
+def _logging(*, timestamps: bool) -> Iterator[None]:
+    """Log to the console: problems to stderr and the rest to stdout.
+
+    The dashboard shows a failed update's stderr, so only problems may go there.
+    """
+    formatter = logging.Formatter(
+        ("%(asctime)s " if timestamps else "") + "%(levelname)s: %(message)s",
+        "%Y-%m-%d %H:%M:%S%z",
+    )
+    normal, problems = logging.StreamHandler(sys.stdout), logging.StreamHandler(sys.stderr)
+    normal.addFilter(lambda record: record.levelno < logging.WARNING)
+    problems.setLevel(logging.WARNING)
+    package = logging.getLogger("wr_props")
+    package.setLevel(logging.INFO)
+    for handler in (normal, problems):
+        handler.setFormatter(formatter)
+        package.addHandler(handler)
+    try:
+        yield
+    finally:
+        for handler in (normal, problems):
+            package.removeHandler(handler)
 
 
 @contextmanager
 def _output_to(path: Path | None) -> Iterator[None]:
-    """Append everything printed to ``path``, if given. A windowless process has no console."""
+    """Send all output to the end of ``path``, if given. A windowless process has no console."""
     if path is None:
         yield
         return
@@ -123,25 +158,24 @@ def _output_to(path: Path | None) -> Iterator[None]:
         redirect_stdout(file),
         redirect_stderr(file),
     ):
-        print(f"--- {datetime.now().astimezone():%Y-%m-%d %H:%M:%S %z}")
         yield
 
 
 def _report(command: str, job: Callable[[], RunRecord]) -> int:
-    """Run ``job``, print its row counts and warnings, and return the exit code."""
+    """Run ``job``, log its row counts and warnings, and return the exit code."""
     try:
         run = job()
     except Exception as exc:
         details = "".join(f"\n  {note}" for note in getattr(exc, "__notes__", []))
-        print(f"wr-props {command} failed: {type(exc).__name__}: {exc}{details}", file=sys.stderr)
+        logger.error("%s failed: %s: %s%s", command, type(exc).__name__, exc, details)
         return 1
     for table, counts in run.row_counts.items():
-        print(f"{table}: " + ", ".join(f"{n} {what}" for what, n in counts.items()))
+        logger.info("%s: %s", table, ", ".join(f"{n} {what}" for what, n in counts.items()))
     for warning in run.warnings:
-        print(f"warning: {warning}", file=sys.stderr)
+        logger.warning("%s", warning)
     if run.error:
-        print(f"error: {run.error}", file=sys.stderr)
-    print(f"{command}: {run.status}")
+        logger.error("%s", run.error)
+    logger.info("%s: %s", command, run.status)
     return EXIT_CODES.get(run.status, 1)
 
 

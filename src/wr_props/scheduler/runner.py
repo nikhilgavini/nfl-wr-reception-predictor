@@ -17,7 +17,7 @@ def skip_reason(db_path: Path, now: datetime, fetch: nflverse.Fetch) -> str | No
     """Return why a run at ``now`` has nothing to do, or None if it should go ahead."""
     if in_off_season(now):
         return "it is the off-season"
-    with store.connect(db_path, read_only=True) as con:
+    with store.database(db_path).read() as con:
         if season_under_way(con.sql("SELECT season, kickoff_utc FROM games").pl(), now):
             return None
     # The saved schedule may predate a new season or playoff round, so look at a fresh one.
@@ -55,7 +55,7 @@ def run_scheduled(
             run.warnings.append(f"nothing done: {reason}; use --force to run anyway")
         else:
             _run_steps(run, data_dir, model_dir, season, now, fetch)
-        with store.connect(db_path) as con:
+        with store.database(db_path).write() as con:
             store.record_run(con, run, store.utc_now())
     return run
 

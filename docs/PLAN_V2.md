@@ -2,7 +2,7 @@
 
 v2 replaces the Streamlit page with a FastAPI + React app that runs all the time on a Jetson Orin Nano. Anyone on the home network can open it and sign in. The model, features and predictions stay the same. v1 is described in [PLAN.md](PLAN.md) and [SPEC.md](SPEC.md). Outputs are analytical estimates, not betting advice.
 
-_Status: proposed, not started. Built from `main` only._
+_Status: phase 1 is built; see [STATUS.md](STATUS.md). Built from `main` only._
 
 ## Done when
 1. A phone or laptop on the home network opens the app by name, signs in, and does everything the v1 dashboard does.

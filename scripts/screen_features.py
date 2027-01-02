@@ -78,7 +78,7 @@ def raw(data_dir: Path, dataset: str, season: str) -> pl.DataFrame:
 
 def load(data_dir: Path) -> pl.DataFrame:
     """Return production features, rejected candidates (``x_``) and receptions (``y``)."""
-    with store.connect(data_dir / store.DB_FILENAME, read_only=True) as con:
+    with store.database(data_dir / store.DB_FILENAME).read() as con:
         games, player_games, team_games = (
             con.sql(f"SELECT * FROM {table} WHERE season <= {LAST_SEASON}").pl()
             for table in ("games", "player_games", "team_games")

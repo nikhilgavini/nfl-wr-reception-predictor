@@ -13,13 +13,16 @@ from wr_props.models.estimators import fit_candidates, monotonic_violations
 from wr_props.models.grid import MODEL_COLUMNS, build_grid, played_rows
 from wr_props.models.splits import split_for
 
+# A model keeps the report it was chosen on in its own folder. The newest backtest, which may
+# have rejected every model, goes into LATEST_DIR.
+LATEST_DIR = "latest_backtest"
 REPORT_FILE = "backtest.md"
 METRICS_FILE = "backtest.json"
 
 
 def load_rows(db_path: Path) -> pl.DataFrame:
     """Read every played WR game with its features, receptions and recent history."""
-    with store.connect(db_path, read_only=True) as con:
+    with store.database(db_path).read() as con:
         if not store.has_table(con, "features"):
             raise ValueError("no features; run `wr-props features` first")
         features, player_games, games = (
@@ -44,23 +47,25 @@ def run_models(data_dir: Path, model_dir: Path, *, train: bool) -> store.RunReco
         run.seasons = rows["season"].unique().sort().to_list()
         run.sources = {"models": "features, player_games, games"}
         result = run_backtest(rows)
-        write_report(result, model_dir)
+        reports = report_files(result)
+        latest = model_dir / LATEST_DIR
+        latest.mkdir(parents=True, exist_ok=True)
+        for filename, text in reports.items():
+            (latest / filename).write_text(text, encoding="utf-8", newline="\n")
         run.row_counts["backtest"] = {
             "games": result.predictions.height,
             "models passed the gate": len(result.passed),
         }
         if train:
-            run.row_counts["model"] = _train(rows, result, run, model_dir)
+            run.row_counts["model"] = _train(rows, result, run, model_dir, reports)
         run.status = "success"
-        with store.connect(db_path) as con:
+        with store.database(db_path).write() as con:
             store.record_run(con, run, store.utc_now())
     return run
 
 
-def write_report(result: Backtest, model_dir: Path) -> None:
-    """Write the backtest as Markdown for people and JSON for the dashboard."""
-    model_dir.mkdir(parents=True, exist_ok=True)
-    (model_dir / REPORT_FILE).write_text(render_report(result), encoding="utf-8", newline="\n")
+def report_files(result: Backtest) -> dict[str, str]:
+    """Return the backtest as Markdown for people and JSON for programs, by file name."""
     summary = {
         "selected": result.selected,
         "passed": result.passed,
@@ -68,14 +73,23 @@ def write_report(result: Backtest, model_dir: Path) -> None:
         "metrics": result.metrics,
         "calibration": result.calibration,
     }
-    (model_dir / METRICS_FILE).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return {
+        REPORT_FILE: render_report(result),
+        METRICS_FILE: json.dumps(summary, indent=2) + "\n",
+    }
 
 
 def _train(
-    rows: pl.DataFrame, result: Backtest, run: store.RunRecord, model_dir: Path
+    rows: pl.DataFrame,
+    result: Backtest,
+    run: store.RunRecord,
+    model_dir: Path,
+    reports: dict[str, str],
 ) -> dict[str, int]:
     if result.selected is None:
-        raise ValueError(f"no model beat the baselines, so none was saved; see {REPORT_FILE}")
+        raise ValueError(
+            f"no model beat the baselines, so none was saved; see {LATEST_DIR}/{REPORT_FILE}"
+        )
     split = split_for(run.seasons, run.seasons[-1])
     grid = build_grid(rows)
     train = grid.filter(pl.col("season").is_in(split.train))
@@ -97,5 +111,5 @@ def _train(
         },
         "versions": {name: version(name) for name in ("wr-props", "scikit-learn", "numpy")},
     }
-    save_model(TrainedModel(estimator, MODEL_COLUMNS, metadata), model_dir)
+    save_model(TrainedModel(estimator, MODEL_COLUMNS, metadata), model_dir, reports)
     return {"training rows": train.height, "calibration rows": calibrate.height}

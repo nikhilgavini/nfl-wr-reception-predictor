@@ -92,7 +92,7 @@ def _ingest(run: store.RunRecord, db_path: Path, raw_dir: Path, fetch: nflverse.
             if absent:
                 run.warnings.append(f"{len(absent)} completed games lack {label}: {absent[:5]}")
 
-    with store.connect(db_path) as con, store.transaction(con):
+    with store.database(db_path).write() as con, store.transaction(con):
         for table, rows in tables.items():
             stamped = rows.with_columns(
                 source=pl.lit(SOURCE), run_timestamp=pl.lit(run.run_timestamp)
