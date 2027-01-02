@@ -3,21 +3,23 @@
 _Last updated: 2027-01-02. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** v2 phase 1 (clean up) is built and checked on the branch `dev/v2-enhancements`, and stays there until the phase 6 switch-over. v1 on `main` is still the live version
-- **Next action:** start phase 2, the Jetson. Keep entering real lines before kickoff so that predictions can be graded
+- **Current phase:** v2 phases 1 (clean up) and 2 (prove the Jetson) are done on the branch `dev/v2-enhancements`, and stay there until the phase 6 switch-over. v1 on `main` is still the live version
+- **Next action:** start phase 3, the API. Keep entering real lines before kickoff so that predictions can be graded
 - **Scheduled updates:** on since 2026-12-31, through the Windows task `WR Props Daily` on the dev PC. It runs from this folder
 
 ## Phases
 See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: all its phases and the acceptance criteria in SPEC section 7 were met on 2026-12-31 ([PLAN.md](PLAN.md)).
 
 - [x] 1. Clean up
-- [ ] 2. Prove the Jetson
+- [x] 2. Prove the Jetson
 - [ ] 3. API
 - [ ] 4. React
 - [ ] 5. Deploy
 - [ ] 6. Switch over
 
 ## Open questions and known issues
+- The Jetson cannot read this repo on GitHub: its SSH key is refused. Phase 2 sent the code over SSH instead. Phase 5 builds from a git tag there, so it needs a read-only deploy key or the same workaround.
+- Training has not been run on the Jetson, only features, scoring, grading and updates with the model trained on Windows.
 - The saved model is now the average of boosted trees and logistic regression. The clean seasons had been looked at before it was added, so only games after 2026 Week 16 can confirm it ([models.md](models.md)).
 - The models leave out the five-game averages the spec lists, because they made predictions worse. The columns are still in `features`.
 - Retrain once a new season has games: a model is fitted for one target season, stored in `metadata.json`.
@@ -35,12 +37,19 @@ See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: 
 ## Session log
 Keep entries short, and drop ones that no longer matter. Full v1 entries are in git: `git show 52dd0ae:docs/STATUS.md`.
 
+### 2027-01-02: v2 phase 2, prove the Jetson
+- Added `deploy/Dockerfile` (Python 3.12, locked packages, not root). It built on the Jetson in 89 s, and the image takes 1.5 GB of disk.
+- v2 in the container on the Jetson matched v1.0.0 on Windows, from the same copy of the data: features, picks and grades were identical, and probabilities differed by at most 5.6e-16 (1e-9 is allowed). Made with `compare_outputs.py capture` on each machine, then `compare`.
+- Four real updates on a Jetson copy succeeded in 8.1 to 8.5 s each, using at most 560 MiB. The last ran with a 1 GiB memory limit and no swap. The data was already current, so few rows changed.
+- 173 tests, `ruff` and `mypy` passed on Windows. The container was not added to CI.
+- The live database and models were not touched, and n8n on the Jetson kept running. The image `wr-props:phase2` is still on the Jetson; the test copies were deleted.
+
 ### 2027-01-02: v2 phase 1, clean up
 - Every item on the cleanup list is done. New: `services/`, `settings.py`, the shared `store.Database` with schema versions, a folder per model, and logging to the console.
 - `scripts/compare_outputs.py check` runs v1.0.0 and the current code on copies of one database. Features, picks, probabilities and grades were identical, with a gap of 0. It caught a deliberate error of 2e-9.
 - 14 views of the Streamlit page, including saving, removing and uploading lines, were identical to v1. The page also loaded in a browser.
 - On scratch copies, `train` gave the same backtest report as v1, and a windowless `run` with a log file succeeded.
-- 173 tests, `ruff` and `mypy` passed on Windows with Python 3.12. CI has not run on this branch.
+- 173 tests, `ruff` and `mypy` passed on Windows with Python 3.12. CI passed 4 of 4 on draft pull request #6: lint, Linux (Python 3.11 and 3.12) and Windows (3.12).
 - The live database and models were not touched.
 - Decided: v2 stays on its branch until phase 6, so the live task never runs v2 code early. PLAN_V2.md now says so.
 

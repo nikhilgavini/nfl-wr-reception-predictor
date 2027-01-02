@@ -2,7 +2,7 @@
 
 v2 replaces the Streamlit page with a FastAPI + React app that runs all the time on a Jetson Orin Nano. Anyone on the home network can open it and sign in. The model, features and predictions stay the same. v1 is described in [PLAN.md](PLAN.md) and [SPEC.md](SPEC.md). Outputs are analytical estimates, not betting advice.
 
-_Status: phase 1 is built; see [STATUS.md](STATUS.md). Built from `main` only._
+_Status: phases 1 and 2 are done; see [STATUS.md](STATUS.md). Built from `main` only._
 
 ## Done when
 1. A phone or laptop on the home network opens the app by name, signs in, and does everything the v1 dashboard does.
@@ -129,7 +129,7 @@ Every page has its own URL. The top bar keeps the freshness badge and Refresh, a
 
 ## Running it
 - **Start:** Compose restarts the app after a crash or reboot. A health check covers the API and database.
-- **Limits:** the Jetson also runs other services and has about 7 GB of memory. Set the container's memory limit from the phase 2 measurement. v2 does not use the GPU and does not touch the other services.
+- **Limits:** the Jetson also runs other services and has about 7 GB of memory. An update used at most 560 MiB in phase 2 and succeeded under a 1 GiB limit. Start from 1 GiB, and measure again in phase 5 with the API running. v2 does not use the GPU and does not touch the other services.
 - **Backups:** after the first successful update each day, keeping 14 daily and 8 weekly. A weekly copy goes to the Windows PC, because lines, predictions and grades cannot be downloaded again.
 - **Release:** `deploy/release.sh v2.x.y` backs up, builds the tag, restarts and checks health, and goes back to the previous version by itself if the check fails.
 - **CI:** the v1 checks, plus frontend lint, types and tests, a few browser tests, and an ARM image build.
@@ -156,7 +156,7 @@ Never let both copies accept lines at once, because they cannot be merged automa
 ## Risks
 | Risk | Response |
 |---|---|
-| Predictions differ slightly on ARM | Measured in phase 2. If over 1e-9 but no pick changes, accept a documented tolerance; otherwise retrain on the Jetson and rerun the backtest |
+| Predictions differ slightly on ARM | Settled in phase 2: no pick changed, and the largest gap was 5.6e-16 |
 | The season ends in February, before v2 is well used | Replay past weeks on a copy; v1 covers the rest of this season |
 | The Jetson runs short of memory when other services are busy | Memory limit, and a failed update keeps the older predictions |
 | The live v1 task runs from this folder, so unfinished v2 code here would reach it | Follow [Working in one folder](#working-in-one-folder) |
