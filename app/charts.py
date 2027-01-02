@@ -1,12 +1,12 @@
 """Plotly charts. Colors were checked for color blindness and contrast in both themes."""
 
-from typing import Any
+from collections.abc import Sequence
 
 import plotly.graph_objects as go
-import polars as pl
 from plotly.subplots import make_subplots
 
-from queries import matchup, with_results
+from wr_props.services.receivers import PastGame
+from wr_props.services.text import matchup
 
 PALETTES = {
     "light": {
@@ -52,34 +52,34 @@ def _style(fig: go.Figure, colors: dict[str, str], height: int) -> go.Figure:
     return fig
 
 
-def _label(game: dict[str, Any]) -> str:
+def _label(game: PastGame) -> str:
     # The year keeps Week 3 of two seasons apart.
-    return f"W{game['week']} '{game['season'] % 100}<br>{matchup(game)}"
+    return f"W{game.week} '{game.season % 100}<br>{matchup(game)}"
 
 
 def _gap(games: int) -> float:
     return max(0.1, 1 - MAX_BAR * games / PLOT_WIDTH)
 
 
-def reception_chart(log: pl.DataFrame, line: float | None, theme: str) -> go.Figure:
+def reception_chart(games: Sequence[PastGame], line: float | None, theme: str) -> go.Figure:
     """Draw receptions per game, colored by result against ``line`` if there is one."""
     colors = PALETTES[theme]
-    games = (with_results(log, line) if line is not None else log).to_dicts()
     labels = [_label(g) for g in games]
+    results = [None if line is None else g.result(line) for g in games]
     fig = go.Figure()
     for result in MARKERS if line is not None else (None,):
-        shown = [(x, g) for x, g in zip(labels, games, strict=True) if g.get("result") == result]
+        shown = [(x, g) for x, g, r in zip(labels, games, results, strict=True) if r == result]
         if not shown:
             continue
         fig.add_bar(
             x=[x for x, _ in shown],
-            y=[g["receptions"] for _, g in shown],
+            y=[g.receptions for _, g in shown],
             name=f"{MARKERS[result]} {result.title()}" if result else "Receptions",
             marker={"color": colors[result or "over"], "cornerradius": 4},
             text=[MARKERS[result]] * len(shown) if result else None,
             textposition="outside",
             textfont={"color": colors["muted"]},
-            customdata=[[g["targets"], g["receiving_yards"]] for _, g in shown],
+            customdata=[[g.targets, g.receiving_yards] for _, g in shown],
             hovertemplate="%{x}<br><b>%{y} catches</b> on %{customdata[0]} targets"
             "<br>%{customdata[1]} yards<extra></extra>",
         )
@@ -94,7 +94,7 @@ def reception_chart(log: pl.DataFrame, line: float | None, theme: str) -> go.Fig
     fig.update_xaxes(
         categoryorder="array", categoryarray=labels, tickvals=labels[::-step][::-1], tickangle=0
     )
-    top = max([line or 0, *(g["receptions"] for g in games)])
+    top = max([line or 0, *(g.receptions for g in games)])
     fig.update_yaxes(title="Receptions", range=[0, top * 1.15 + 0.5])
     if line is not None:
         fig.add_hline(
@@ -111,10 +111,10 @@ def reception_chart(log: pl.DataFrame, line: float | None, theme: str) -> go.Fig
     return fig
 
 
-def trend_strip(log: pl.DataFrame, theme: str) -> go.Figure:
+def trend_strip(log: Sequence[PastGame], theme: str) -> go.Figure:
     """Draw targets, catches and target share of the last five games side by side."""
     colors = PALETTES[theme]
-    games = log.tail(5).to_dicts()
+    games = log[-5:]
     labels = [_label(g) for g in games]
     panels = (("Targets", "targets", ".0f"), ("Catches", "receptions", ".0f"))
     fig = make_subplots(
@@ -123,7 +123,7 @@ def trend_strip(log: pl.DataFrame, theme: str) -> go.Figure:
     for col, (title, key, fmt) in enumerate((*panels, ("Share", "target_share", ".0%")), 1):
         fig.add_scatter(
             x=labels,
-            y=[g[key] for g in games],
+            y=[getattr(g, key) for g in games],
             mode="lines+markers",
             name=title,
             line={"color": colors["over"], "width": 2},

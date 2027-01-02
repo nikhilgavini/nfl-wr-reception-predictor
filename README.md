@@ -44,7 +44,7 @@ Then build the pre-game features for every past game and each active receiver's 
 uv run wr-props features
 ```
 
-Then test the models on past seasons and save the best one to `models/`. The report is `models/backtest.md`:
+Then test the models on past seasons and save the best one to `models/`. The report is `models/latest_backtest/backtest.md`:
 
 ```
 uv run wr-props train
@@ -102,7 +102,7 @@ To run it on a schedule (Windows, PowerShell), preview the task with `-WhatIf`, 
 powershell -ExecutionPolicy Bypass -File scripts\setup_schedule.ps1 -WhatIf
 ```
 
-Output goes to `logs\run.log`. Every run is also recorded in the `runs` table.
+Output goes to `logs\run.log`, with the time of each line. Every run is also recorded in the `runs` table.
 
 ## Keeping it running
 

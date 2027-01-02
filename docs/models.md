@@ -106,13 +106,15 @@ These tables show the change in log loss multiplied by 1,000, with its standard 
 
 ## Files and commands
 
-`wr-props backtest` writes `backtest.md` and `backtest.json` to `models/` in under a minute. `wr-props train` does the same and then saves:
+`wr-props backtest` writes `backtest.md` and `backtest.json` to `models/latest_backtest/` in under a minute. `wr-props train` does the same. If a model passes, it is saved with its own copy of the report in a new folder in `models/versions/`:
 
 | File | Contents |
 |---|---|
 | `model.joblib` | The calibrated model |
 | `feature_names.json` | Its input columns, in order |
 | `metadata.json` | Seasons used, test results and library versions |
+
+`models/current.json` names the folder in use and the one before it. Older ones are deleted. To go back, swap the two names. A model saved by v1 lies directly in `models/` and is used until the next `train`.
 
 Loading fails if the columns differ from the manifest or from the current code. Only load `joblib` files you made yourself, because they can run code.
 

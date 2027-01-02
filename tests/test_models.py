@@ -2,6 +2,7 @@
 
 import json
 import math
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -16,10 +17,12 @@ from wr_props.features.pipeline import run_features
 from wr_props.models import backtest as bt
 from wr_props.models.artifact import (
     MANIFEST_FILE,
+    METADATA_FILE,
     MODEL_FILE,
     ColumnMismatchError,
     TrainedModel,
     load_model,
+    model_folder,
     save_model,
 )
 from wr_props.models.estimators import (
@@ -38,6 +41,7 @@ from wr_props.models.grid import (
     full_line_range,
     played_rows,
 )
+from wr_props.models.pipeline import LATEST_DIR, REPORT_FILE
 from wr_props.models.splits import Split, split_for, walk_forward
 
 Tables = dict[str, pl.DataFrame]
@@ -250,6 +254,39 @@ def test_saved_model_predicts_the_same(
     assert loaded.predict(priced).tolist() == direct.tolist()
 
 
+def test_saving_switches_models_and_keeps_the_last_one(
+    model: TrainedModel, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def named(name: str) -> TrainedModel:
+        return TrainedModel(model.estimator, model.columns, {"model": name})
+
+    folders = [save_model(named(name), tmp_path) for name in ("a", "b", "c")]
+    assert load_model(tmp_path).metadata == {"model": "c"}
+    assert [f.exists() for f in folders] == [False, True, True]
+
+    # A crash before the switch leaves the old model in use, and its leftovers go next time.
+    with monkeypatch.context() as patch:
+        patch.setattr("os.replace", lambda *_: (_ for _ in ()).throw(OSError("crash")))
+        with pytest.raises(OSError, match="crash"):
+            save_model(named("d"), tmp_path)
+    assert load_model(tmp_path).metadata == {"model": "c"}
+    last = save_model(named("e"), tmp_path)
+    assert {f.name for f in last.parent.iterdir()} == {folders[2].name, last.name}
+
+
+def test_v1_model_files_still_load_until_the_next_training(
+    model: TrainedModel, tmp_path: Path
+) -> None:
+    saved = save_model(model, tmp_path / "new")
+    flat = tmp_path / "flat"
+    flat.mkdir()
+    for name in (MODEL_FILE, MANIFEST_FILE, METADATA_FILE):
+        shutil.copy(saved / name, flat / name)
+    assert load_model(flat).metadata == model.metadata
+    folder = save_model(TrainedModel(model.estimator, model.columns, {"model": "v2"}), flat)
+    assert model_folder(flat) == folder
+
+
 def test_mismatched_columns_fail(model: TrainedModel, rows: pl.DataFrame, tmp_path: Path) -> None:
     priced = rows.tail(3).with_columns(line=pl.lit(3.5))
     for column in ("line", "snap_share_l1", "receptions_l10"):
@@ -260,7 +297,7 @@ def test_mismatched_columns_fail(model: TrainedModel, rows: pl.DataFrame, tmp_pa
 
     save_model(model, tmp_path)
     swapped = [MODEL_COLUMNS[1], MODEL_COLUMNS[0], *MODEL_COLUMNS[2:]]
-    (tmp_path / MANIFEST_FILE).write_text(json.dumps(swapped))
+    (model_folder(tmp_path) / MANIFEST_FILE).write_text(json.dumps(swapped))
     with pytest.raises(ColumnMismatchError, match="does not belong"):
         load_model(tmp_path)
     save_model(TrainedModel(model.estimator, tuple(swapped), {}), tmp_path)
@@ -281,17 +318,23 @@ def test_train_command_saves_a_usable_model(
     with monkeypatch.context() as patch:
         patch.setattr(bt, "passes_gate", lambda *_: False)
         assert main(command) == 1
-    assert (models / "backtest.md").exists()
-    assert not (models / MODEL_FILE).exists()
+    assert (models / LATEST_DIR / REPORT_FILE).exists()
+    with pytest.raises(FileNotFoundError):
+        model_folder(models)
 
     monkeypatch.setattr(bt, "passes_gate", lambda *_: True)
     assert main(command) == 0
     model = load_model(models)
+    # A later backtest, even a rejected one, leaves the report of the model in use alone.
+    report = model_folder(models) / REPORT_FILE
+    assert report.read_text("utf-8") == (models / LATEST_DIR / REPORT_FILE).read_text("utf-8")
+    (models / LATEST_DIR / REPORT_FILE).write_text("newer")
+    assert report.read_text("utf-8") != "newer"
     assert model.metadata["train_seasons"] == [2020, 2021, 2022]
     assert (model.metadata["calibration_season"], model.metadata["target_season"]) == (2023, 2024)
     p = model.predict(rows.tail(5).with_columns(line=pl.lit(2.5)))
     assert ((p > 0) & (p < 1)).all()
-    with store.connect(tmp_path / store.DB_FILENAME, read_only=True) as con:
+    with store.database(tmp_path / store.DB_FILENAME).read() as con:
         runs = con.execute("SELECT status FROM runs WHERE kind = 'train'").fetchall()
         priced = con.execute("SELECT count(*) FROM reception_lines").fetchall()
     assert [r[0] for r in runs] == ["failed", "failed", "success"]

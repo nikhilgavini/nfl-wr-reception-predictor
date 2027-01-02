@@ -1,10 +1,11 @@
-"""DuckDB schema, connections, upserts and the run log.
+"""DuckDB schema, shared database object, upserts and the run log.
 
 All timestamps are naive UTC. ``features`` is derived data, so ``replace_features`` creates
 it from the rows themselves.
 """
 
 import json
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -20,6 +21,10 @@ DB_FILENAME = "wr_props.duckdb"
 
 # spread_line follows nflverse: positive means the home team is favored.
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INTEGER PRIMARY KEY,
+    applied_at TIMESTAMP NOT NULL
+);
 CREATE TABLE IF NOT EXISTS games (
     season INTEGER NOT NULL,
     week INTEGER NOT NULL,
@@ -172,6 +177,10 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 """
 
+# Each entry moves the schema up one version. Append new ones; never edit one that was released.
+# The first also adopts a v1 database, which has these tables but no version.
+MIGRATIONS = (SCHEMA,)
+
 KEYS = {
     "games": ("game_id",),
     "players": ("player_id",),
@@ -202,28 +211,125 @@ def utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-@contextmanager
-def connect(
-    path: Path, *, read_only: bool = False, attempts: int = 5, delay: float = 1.0
-) -> Iterator[duckdb.DuckDBPyConnection]:
-    """Open the database, waiting briefly if another process holds the lock."""
-    if not read_only:
-        path.parent.mkdir(parents=True, exist_ok=True)
-    for attempt in range(1, attempts + 1):
+class Database:
+    """One database file, shared by every thread of this process.
+
+    DuckDB allows one kind of connection per process, so all threads share one and each gets its
+    own cursor. Reads run side by side; writes take turns. The file is open only while someone
+    uses it, which lets other processes have it in between. A server that owns the file calls
+    ``open`` once to keep it.
+
+    Get instances from ``database``, so that one file never has two of them.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._connection: duckdb.DuckDBPyConnection | None = None
+        self._users = 0
+        self._state = threading.Lock()  # guards the two fields above
+        self._writing = threading.Lock()
+
+    def open(self, *, attempts: int = 5, delay: float = 1.0) -> None:
+        """Keep the file open until ``close``, creating it if needed."""
+        self._acquire(create=True, attempts=attempts, delay=delay)
+
+    def close(self) -> None:
+        """Undo one ``open``."""
+        self._release()
+
+    @contextmanager
+    def read(self) -> Iterator[duckdb.DuckDBPyConnection]:
+        """Read from one consistent state of the data. Writing through this connection fails."""
+        with self._cursor(create=False) as con:
+            con.execute("BEGIN TRANSACTION READ ONLY")
+            try:
+                yield con
+            finally:
+                con.execute("ROLLBACK")
+
+    @contextmanager
+    def write(self) -> Iterator[duckdb.DuckDBPyConnection]:
+        """Wait for other writers, then yield a connection. Never hold it during a download."""
+        with self._writing, self._cursor(create=True) as con:
+            yield con
+
+    @contextmanager
+    def _cursor(self, *, create: bool) -> Iterator[duckdb.DuckDBPyConnection]:
+        connection = self._acquire(create=create)
         try:
-            con = duckdb.connect(str(path), read_only=read_only)
-            break
-        except duckdb.IOException:
-            missing = read_only and not path.exists()
-            if missing or attempt == attempts:
-                raise
-            time.sleep(delay)
-    try:
-        if not read_only:
-            con.execute(SCHEMA)
-        yield con
-    finally:
-        con.close()
+            cursor = connection.cursor()
+            try:
+                yield cursor
+            finally:
+                cursor.close()
+        finally:
+            self._release()
+
+    def _acquire(
+        self, *, create: bool, attempts: int = 5, delay: float = 1.0
+    ) -> duckdb.DuckDBPyConnection:
+        with self._state:
+            if self._connection is None:
+                self._connection = self._connect(create, attempts, delay)
+            self._users += 1
+            return self._connection
+
+    def _release(self) -> None:
+        with self._state:
+            self._users -= 1
+            if self._users == 0 and self._connection is not None:
+                self._connection.close()
+                self._connection = None
+
+    def _connect(self, create: bool, attempts: int, delay: float) -> duckdb.DuckDBPyConnection:
+        """Open the file, waiting briefly if another process holds it, and migrate it."""
+        if create:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        elif not self.path.exists():
+            raise FileNotFoundError(f"no database at {self.path}; run `wr-props ingest` first")
+        for attempt in range(1, attempts + 1):
+            try:
+                connection = duckdb.connect(str(self.path))
+                break
+            except duckdb.IOException:
+                if attempt == attempts:
+                    raise
+                time.sleep(delay)
+        try:
+            migrate(connection)
+        except BaseException:
+            connection.close()
+            raise
+        return connection
+
+
+_databases: dict[Path, Database] = {}
+_databases_lock = threading.Lock()
+
+
+def database(path: Path) -> Database:
+    """Return this process's one ``Database`` for the file at ``path``."""
+    key = path.resolve()
+    with _databases_lock:
+        if key not in _databases:
+            _databases[key] = Database(key)
+        return _databases[key]
+
+
+def migrate(con: duckdb.DuckDBPyConnection) -> None:
+    """Bring the schema up to date. A current database is only checked, not written to."""
+    current = 0
+    if has_table(con, "schema_version"):
+        current = con.execute("SELECT max(version) FROM schema_version").fetchall()[0][0]
+    if current > len(MIGRATIONS):
+        raise ValueError(
+            f"the database has schema version {current}, but this wr-props only knows "
+            f"{len(MIGRATIONS)}; use a newer version of the code"
+        )
+    for version, sql in enumerate(MIGRATIONS[current:], current + 1):
+        with transaction(con):
+            con.execute(sql)
+            con.execute("INSERT INTO schema_version VALUES (?, ?)", [version, utc_now()])
 
 
 @contextmanager
@@ -346,7 +452,7 @@ def log_failure(path: Path, run: RunRecord) -> Iterator[None]:
         run.status = "failed"
         run.error = f"{type(exc).__name__}: {exc}"
         try:
-            with connect(path) as con:
+            with database(path).write() as con:
                 record_run(con, run, utc_now())
         except Exception as log_exc:
             exc.add_note(f"The failure could not be logged either: {log_exc}")

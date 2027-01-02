@@ -315,7 +315,7 @@ def test_missing_team_totals_fail(small: Tables) -> None:
 
 
 def save(tables: Tables, data_dir: Path) -> None:
-    with store.connect(data_dir / store.DB_FILENAME) as con:
+    with store.database(data_dir / store.DB_FILENAME).write() as con:
         for name, rows in tables.items():
             store.upsert(con, name, rows)
 
@@ -328,7 +328,7 @@ def test_run_features_saves_past_and_upcoming_once(small: Tables, tmp_path: Path
     first = run_features(tmp_path)
     assert first.row_counts == {"features": {"rows": 6, "upcoming": 1}}
     assert run_features(tmp_path).row_counts == first.row_counts
-    with store.connect(tmp_path / store.DB_FILENAME, read_only=True) as con:
+    with store.database(tmp_path / store.DB_FILENAME).read() as con:
         saved = con.execute("SELECT * FROM features").fetchall()
         columns = [c[0] for c in con.execute("DESCRIBE features").fetchall()]
         runs = con.execute("SELECT kind, status FROM runs").fetchall()

@@ -35,7 +35,7 @@ def add_lines(data: Path, *rows: str, now: datetime = BEFORE) -> store.RunRecord
 
 
 def add_manual(data: Path, line: float, at: datetime) -> None:
-    with store.connect(data / store.DB_FILENAME) as con:
+    with store.database(data / store.DB_FILENAME).write() as con:
         con.execute(
             "INSERT INTO reception_lines VALUES (2024, 18, ?, 'star', ?, 'manual', ?)",
             [FUTURE, line, at],

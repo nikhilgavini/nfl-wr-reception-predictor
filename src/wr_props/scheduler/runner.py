@@ -4,7 +4,10 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+import duckdb
+
 from wr_props.db import store
+from wr_props.db.backup import back_up_daily
 from wr_props.features.pipeline import run_features
 from wr_props.ingest import nflverse
 from wr_props.ingest.pipeline import run_ingest
@@ -17,7 +20,7 @@ def skip_reason(db_path: Path, now: datetime, fetch: nflverse.Fetch) -> str | No
     """Return why a run at ``now`` has nothing to do, or None if it should go ahead."""
     if in_off_season(now):
         return "it is the off-season"
-    with store.connect(db_path, read_only=True) as con:
+    with store.database(db_path).read() as con:
         if season_under_way(con.sql("SELECT season, kickoff_utc FROM games").pl(), now):
             return None
     # The saved schedule may predate a new season or playoff round, so look at a fresh one.
@@ -37,7 +40,8 @@ def run_scheduled(
 
     A failed download does not stop scoring from saved data, but the run is then ``partial``.
     It is ``failed`` if nothing could be scored, and ``skipped`` if there was nothing to do.
-    Each step also logs its own row in ``runs``. ``now`` is for tests and replays.
+    Each step also logs its own row in ``runs``. The first run of a day that scores anything
+    also backs up the database. ``now`` is for tests and replays.
     """
     db_path = data_dir / store.DB_FILENAME
     if not db_path.exists():
@@ -55,7 +59,12 @@ def run_scheduled(
             run.warnings.append(f"nothing done: {reason}; use --force to run anyway")
         else:
             _run_steps(run, data_dir, model_dir, season, now, fetch)
-        with store.connect(db_path) as con:
+            if run.status != "failed":
+                try:
+                    back_up_daily(data_dir, started)
+                except (duckdb.Error, OSError) as exc:
+                    run.warnings.append(f"no backup was made today: {exc}")
+        with store.database(db_path).write() as con:
             store.record_run(con, run, store.utc_now())
     return run
 

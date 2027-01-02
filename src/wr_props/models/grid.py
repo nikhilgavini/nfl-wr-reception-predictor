@@ -12,8 +12,8 @@ import polars as pl
 
 from wr_props.features.builder import FEATURE_COLUMNS, KEYS
 from wr_props.features.rolling import as_of
+from wr_props.ingest.lines import MAX_LINE, MIN_LINE
 
-MIN_LINE, MAX_LINE = 0.5, 10.5
 OFFSETS = (-3, -2, -1, 0, 1, 2, 3)
 RECENT_GAMES = 10
 # Stands in for the average of a WR with no earlier game. Debuts averaged 0.7 in 2017-2018.

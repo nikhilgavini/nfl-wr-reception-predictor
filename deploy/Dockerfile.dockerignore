@@ -1,0 +1,10 @@
+# Only what the image needs. Data, models and secrets must never reach the build.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!web
+web/node_modules
+web/dist
+**/__pycache__

@@ -1,0 +1,43 @@
+# The app on the Jetson. Use the scripts in this folder, which set the WR_PROPS_ variables.
+name: wr-props
+services:
+  app:
+    container_name: wr-props
+    image: wr-props:${WR_PROPS_VERSION:?use the scripts in deploy/}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: serve --host 0.0.0.0 ${WR_PROPS_SERVE_FLAGS:-}
+    # The owner of the data folder, so files made here stay theirs.
+    user: ${WR_PROPS_USER:-1000:1000}
+    env_file: ../.env
+    ports:
+      - ${WR_PROPS_PORT:-80}:8000
+    volumes:
+      - ../data:/srv/wr-props/data
+      - ../models:/srv/wr-props/models
+    restart: unless-stopped
+    # Without it, a stop during the first second is ignored until the grace period ends.
+    init: true
+    # Longer than the app gives a running update to finish.
+    stop_grace_period: 75s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen('http://127.0.0.1:8000/healthz', timeout=5)
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      start_interval: 2s
+    # The Jetson runs other services too. An update used at most 560 MiB in phase 2.
+    mem_limit: 1g
+    memswap_limit: 1g
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
