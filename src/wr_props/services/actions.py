@@ -31,7 +31,15 @@ class Message:
     text: str
 
 
-def save_line(data_dir: Path, model_dir: Path, wr: Receiver, line: float) -> list[Message]:
+@dataclass(frozen=True)
+class LineChange:
+    """What came of a request to change lines. Scoring can fail after the lines were saved."""
+
+    saved: bool
+    messages: list[Message]
+
+
+def save_line(data_dir: Path, model_dir: Path, wr: Receiver, line: float) -> LineChange:
     """Save a line entered by hand and rescore."""
     return _change_lines(
         data_dir,
@@ -41,7 +49,7 @@ def save_line(data_dir: Path, model_dir: Path, wr: Receiver, line: float) -> lis
     )
 
 
-def remove_line(data_dir: Path, model_dir: Path, wr: Receiver) -> list[Message]:
+def remove_line(data_dir: Path, model_dir: Path, wr: Receiver) -> LineChange:
     """Remove the line entered by hand and rescore."""
     return _change_lines(
         data_dir,
@@ -51,7 +59,7 @@ def remove_line(data_dir: Path, model_dir: Path, wr: Receiver) -> list[Message]:
     )
 
 
-def import_csv(data_dir: Path, model_dir: Path, content: bytes) -> list[Message]:
+def import_csv(data_dir: Path, model_dir: Path, content: bytes) -> LineChange:
     """Import the lines in an uploaded CSV file, rescore, and count what was saved."""
     counts: dict[str, int] = {}
 
@@ -63,18 +71,18 @@ def import_csv(data_dir: Path, model_dir: Path, content: bytes) -> list[Message]
         counts.update(run.row_counts["reception_lines"])
         return run
 
-    messages = _change_lines(
+    change = _change_lines(
         data_dir, model_dir, job, "The file was read and predictions were updated."
     )
     if counts:
         text = f"{counts['received']} lines saved, {counts['skipped']} rows skipped."
-        messages.append(Message("info", text))
-    return messages
+        change.messages.append(Message("info", text))
+    return change
 
 
 def _change_lines(
     data_dir: Path, model_dir: Path, job: Callable[[], store.RunRecord], success: str
-) -> list[Message]:
+) -> LineChange:
     """Run ``job``, then score again so the saved prediction uses the new lines.
 
     Another user's change can land in between. That is fine: every scoring covers all lines.
@@ -82,15 +90,15 @@ def _change_lines(
     try:
         run = job()
     except (ValueError, OSError, csv.Error, duckdb.Error) as exc:
-        return [Message("error", f"No line was changed: {exc}")]
+        return LineChange(False, [Message("error", f"No line was changed: {exc}")])
     messages = [Message("warning", warning) for warning in run.warnings]
     try:
         scored = run_score(data_dir, model_dir)
     except (ValueError, OSError, duckdb.Error) as exc:
         text = f"{success} But predictions could not be updated: {exc}"
-        return [*messages, Message("error", text)]
+        return LineChange(True, [*messages, Message("error", text)])
     messages += [Message("warning", warning) for warning in scored.warnings]
-    return [*messages, Message("success", success)]
+    return LineChange(True, [*messages, Message("success", success)])
 
 
 def run_update(data_dir: Path, model_dir: Path) -> Message:

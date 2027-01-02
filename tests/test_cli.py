@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from wr_props.api.security import SignIn
 from wr_props.cli import build_parser, main, parse_seasons
 from wr_props.db.store import RunRecord
 
@@ -94,3 +95,35 @@ def test_failed_ingest_exits_nonzero(
     monkeypatch.setattr("wr_props.cli.run_ingest", fail)
     assert main(["ingest", "--seasons", "2024", "--data-dir", str(tmp_path)]) == 1
     assert "offline" in capsys.readouterr().err
+
+
+def test_set_password_saves_only_a_hash_and_keeps_other_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    def enter(*typed: str) -> int:
+        answers = iter(typed)
+        monkeypatch.setattr("wr_props.cli.getpass.getpass", lambda _: next(answers))
+        return main(["set-password", "--env-file", str(env)])
+
+    env = tmp_path / ".env"
+    env.write_text("OTHER=1\n", encoding="utf-8")
+    assert enter("correct horse", "different") == 1
+    assert enter("short", "short") == 1
+    assert env.read_text(encoding="utf-8") == "OTHER=1\n"
+    for password in ("correct horse", "another one"):
+        assert enter(password, password) == 0
+    other, saved = env.read_text(encoding="utf-8").splitlines()
+    assert other == "OTHER=1"
+    name, _, quoted = saved.partition("=")
+    assert name == "WR_PROPS_PASSWORD_HASH"
+    assert SignIn(quoted.strip("'")).check_password("another one", "")
+    assert "another one" not in "".join(capsys.readouterr()) + saved
+
+
+def test_serve_without_a_password_says_what_to_do(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setattr("wr_props.cli.nflverse.configure", lambda: None)
+    monkeypatch.delenv("WR_PROPS_PASSWORD_HASH", raising=False)
+    assert main(["serve", "--data-dir", str(tmp_path)]) == 1
+    assert "wr-props set-password" in capsys.readouterr().err

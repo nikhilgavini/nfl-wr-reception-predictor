@@ -3,8 +3,8 @@
 _Last updated: 2027-01-02. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** v2 phases 1 (clean up) and 2 (prove the Jetson) are done on the branch `dev/v2-enhancements`, and stay there until the phase 6 switch-over. v1 on `main` is still the live version
-- **Next action:** start phase 3, the API. Keep entering real lines before kickoff so that predictions can be graded
+- **Current phase:** v2 phases 1 (clean up), 2 (prove the Jetson) and 3 (API) are done on the branch `dev/v2-enhancements`, and stay there until the phase 6 switch-over. v1 on `main` is still the live version
+- **Next action:** start phase 4, the React pages. Keep entering real lines before kickoff so that predictions can be graded
 - **Scheduled updates:** on since 2026-12-31, through the Windows task `WR Props Daily` on the dev PC. It runs from this folder
 
 ## Phases
@@ -12,13 +12,16 @@ See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: 
 
 - [x] 1. Clean up
 - [x] 2. Prove the Jetson
-- [ ] 3. API
+- [x] 3. API
 - [ ] 4. React
 - [ ] 5. Deploy
 - [ ] 6. Switch over
 
 ## Open questions and known issues
 - The Jetson cannot read this repo on GitHub: its SSH key is refused. Phase 2 sent the code over SSH instead. Phase 5 builds from a git tag there, so it needs a read-only deploy key or the same workaround.
+- The API has not been run in the container or on the Jetson, and its memory use has not been measured. That is part of phase 5.
+- Updates now run inside the API process, because DuckDB lets only one process open the file. An update that crashes Python takes the app down until Docker restarts it. It is not retried before the next scheduled time.
+- Use `uv sync --inexact` on the dev PC to keep Playwright and pytest-xdist, which are in `.venv` but not in `uv.lock`. A plain `uv sync` or `uv remove` uninstalls them.
 - Training has not been run on the Jetson, only features, scoring, grading and updates with the model trained on Windows.
 - The saved model is now the average of boosted trees and logistic regression. The clean seasons had been looked at before it was added, so only games after 2026 Week 16 can confirm it ([models.md](models.md)).
 - The models leave out the five-game averages the spec lists, because they made predictions worse. The columns are still in `features`.
@@ -36,6 +39,13 @@ See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: 
 
 ## Session log
 Keep entries short, and drop ones that no longer matter. Full v1 entries are in git: `git show 52dd0ae:docs/STATUS.md`.
+
+### 2027-01-02: v2 phase 3, API
+- Added `src/wr_props/api/` with every route in the plan, sign-in, the update job and the schedule, plus `wr-props serve` and `wr-props set-password`. New packages: FastAPI, Uvicorn and Argon2, and `httpx2` for tests. No package already in `uv.lock` changed version.
+- 215 tests, `ruff` and `mypy` passed on Windows with Python 3.12. They cover every route signed out, two refreshes at once giving one run, and lines saved by two clients at once. CI has not run on this yet.
+- The real server on a scratch copy of the data did a real update in 5 s. A WR loaded in 0.2 s, a what-if took 0.25 s and a line change about 0.5 s.
+- `compare_outputs.py check` still matches v1.0.0 with a gap of 0.
+- The live database and models were not touched.
 
 ### 2027-01-02: v2 phase 2, prove the Jetson
 - Added `deploy/Dockerfile` (Python 3.12, locked packages, not root). It built on the Jetson in 89 s, and the image takes 1.5 GB of disk.

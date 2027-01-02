@@ -2,7 +2,7 @@
 
 v2 replaces the Streamlit page with a FastAPI + React app that runs all the time on a Jetson Orin Nano. Anyone on the home network can open it and sign in. The model, features and predictions stay the same. v1 is described in [PLAN.md](PLAN.md) and [SPEC.md](SPEC.md). Outputs are analytical estimates, not betting advice.
 
-_Status: phases 1 and 2 are done; see [STATUS.md](STATUS.md). Built from `main` only._
+_Status: phases 1 to 3 are done; see [STATUS.md](STATUS.md). Built from `main` only._
 
 ## Done when
 1. A phone or laptop on the home network opens the app by name, signs in, and does everything the v1 dashboard does.
@@ -55,12 +55,21 @@ Phone / laptop ──HTTP──> Jetson: one container
 | `GET /api/games/{game_id}/receivers/{player_id}` | Game log, averages, injury and roster status |
 | `GET .../estimate?line=5.5` | What-if estimate; saves nothing |
 | `PUT`, `DELETE .../line` | Save or remove a manual line, then rescore |
-| `POST /api/lines/import` | CSV upload (5 MB limit), with skipped rows listed |
+| `POST /api/lines/import` | CSV file as the request body (5 MB limit), with skipped rows listed |
 | `POST /api/updates`, `GET /api/updates/current` | Start an update and follow it |
 | `GET /api/track-record/{season}` | Graded predictions, metrics, backtest summary |
 | `GET /healthz` | For Docker; no sign-in and no data |
 
-Times are sent as UTC with a `Z` and shown in Eastern. A missing line stays `unpriced`. TypeScript types are generated from the API's schema, and CI fails if they are out of date.
+Times are sent as UTC with a `Z` and shown in Eastern. A missing line stays `unpriced`. Every error is `{"detail": "one sentence"}`. TypeScript types are generated from the API's schema, and CI fails if they are out of date.
+
+To try it on the test copy:
+
+```powershell
+uv run --no-sync wr-props set-password
+uv run --no-sync --env-file .env wr-props serve --no-schedule --data-dir data/v2-test/data --model-dir data/v2-test/models
+```
+
+Without `--no-schedule` it also runs the scheduled updates. If one was missed while the app was off, it runs at startup.
 
 ### Database rules
 - The app process is the only one that opens the live database. Today the code mixes read-only and writing connections, which DuckDB refuses within one process, so `db/store.py` gets one shared database object and every caller uses it.

@@ -233,10 +233,12 @@ def test_worst_odds(probability: float, odds: str) -> None:
 
 def test_a_refused_line_is_reported_not_raised(data: Path) -> None:
     star = board(data, BEFORE)["star"]  # the game is long over by the real clock
-    (message,) = actions.save_line(data, data, star, 3.5)
+    change = actions.save_line(data, data, star, 3.5)
+    (message,) = change.messages
+    assert not change.saved
     assert message.level == "error"
     assert "No line was changed" in message.text
-    (message,) = actions.import_csv(data, data, b"season,week\n")
+    (message,) = actions.import_csv(data, data, b"season,week\n").messages
     assert "lacks columns" in message.text
 
 
@@ -248,7 +250,9 @@ def test_a_saved_line_survives_a_failed_scoring(
 
     monkeypatch.setattr(store, "utc_now", lambda: BEFORE)
     monkeypatch.setattr(actions, "run_score", fail)
-    (message,) = actions.save_line(data, data, board(data, BEFORE)["star"], 3.5)
+    change = actions.save_line(data, data, board(data, BEFORE)["star"], 3.5)
+    (message,) = change.messages
+    assert change.saved
     assert message.level == "error"
     assert "Saved 3.5" in message.text and "no model" in message.text
     assert query(data, "SELECT line FROM reception_lines") == [(3.5,)]

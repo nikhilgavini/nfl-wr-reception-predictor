@@ -1,13 +1,20 @@
 """Command-line entry point for ``wr-props``."""
 
 import argparse
+import getpass
 import logging
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 
+import duckdb
+import uvicorn
+
+from wr_props.api.app import create_app
+from wr_props.api.security import hash_password
 from wr_props.db.store import RunRecord
 from wr_props.features.pipeline import run_features
 from wr_props.ingest import nflverse
@@ -16,7 +23,12 @@ from wr_props.ingest.pipeline import run_ingest
 from wr_props.models.pipeline import LATEST_DIR, REPORT_FILE, run_models
 from wr_props.models.scoring import run_score
 from wr_props.scheduler.runner import run_scheduled
-from wr_props.settings import DATA_DIR_VARIABLE, MODEL_DIR_VARIABLE, Settings
+from wr_props.settings import (
+    DATA_DIR_VARIABLE,
+    MODEL_DIR_VARIABLE,
+    PASSWORD_HASH_VARIABLE,
+    Settings,
+)
 
 # Not __name__, which is __main__ when this runs as a command.
 logger = logging.getLogger("wr_props.cli")
@@ -73,7 +85,22 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="fetch, score and grade; meant for a scheduler")
     run.add_argument("--force", action="store_true", help="run even in the off-season")
     run.add_argument("--log-file", type=Path, help="append all output to this file")
-    for command in (backtest, train, score, run):
+    serve = commands.add_parser("serve", help="run the web API and the scheduled updates")
+    serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="address to listen on; 0.0.0.0 lets other devices in (default: %(default)s)",
+    )
+    serve.add_argument("--port", type=int, default=8000, help="default: %(default)s")
+    serve.add_argument("--no-schedule", action="store_true", help="update only on request")
+    password = commands.add_parser("set-password", help="choose the password for signing in")
+    password.add_argument(
+        "--env-file",
+        type=Path,
+        default=Path(".env"),
+        help="file that keeps its hash (default: %(default)s)",
+    )
+    for command in (backtest, train, score, run, serve):
         command.add_argument(
             "--model-dir",
             type=Path,
@@ -81,7 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
             help="where trained models and their reports live "
             f"(default: %(default)s, or set {MODEL_DIR_VARIABLE})",
         )
-    for command in (ingest, features, backtest, train, lines, score, run):
+    for command in (ingest, features, backtest, train, lines, score, run, serve):
         command.add_argument(
             "--data-dir",
             type=Path,
@@ -96,7 +123,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return the process exit code."""
     args = build_parser().parse_args(argv)
     log_file = getattr(args, "log_file", None)
-    with _output_to(log_file), _logging(timestamps=log_file is not None):
+    with _output_to(log_file), _logging(timestamps=log_file is not None or args.command == "serve"):
         return _run_command(args)
 
 
@@ -117,8 +144,48 @@ def _run_command(args: argparse.Namespace) -> int:
         return _report("lines", lambda: import_lines(args.data_dir, args.csv))
     if args.command == "score":
         return _report("score", lambda: run_score(args.data_dir, args.model_dir))
+    if args.command == "serve":
+        return _serve(args)
+    if args.command == "set-password":
+        return _set_password(args.env_file)
     nflverse.configure()
     return _report("run", lambda: run_scheduled(args.data_dir, args.model_dir, force=args.force))
+
+
+def _serve(args: argparse.Namespace) -> int:
+    nflverse.configure()
+    settings = replace(Settings.from_env(), data_dir=args.data_dir, model_dir=args.model_dir)
+    try:
+        app = create_app(settings, schedule=not args.no_schedule)
+    except (ValueError, OSError, duckdb.Error) as exc:
+        logger.error("serve failed: %s", exc)
+        return 1
+    uvicorn.run(app, host=args.host, port=args.port, timeout_graceful_shutdown=10)
+    return 0
+
+
+def _set_password(env_file: Path) -> int:
+    """Ask for a password and save its hash in ``env_file``, keeping the file's other lines."""
+    password = getpass.getpass("New password: ")
+    if password != getpass.getpass("Repeat it: "):
+        logger.error("the passwords differ; nothing was changed")
+        return 1
+    try:
+        hashed = hash_password(password)
+    except ValueError as exc:
+        logger.error("%s", exc)
+        return 1
+    env_file.touch(mode=0o600)
+    kept = [
+        line
+        for line in env_file.read_text(encoding="utf-8").splitlines()
+        if not line.startswith(f"{PASSWORD_HASH_VARIABLE}=")
+    ]
+    # In single quotes, or Docker Compose would take the hash's $ signs for variables.
+    lines = [*kept, f"{PASSWORD_HASH_VARIABLE}='{hashed}'"]
+    env_file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    logger.info("saved in %s; restart the app to use it, which signs everyone out", env_file)
+    return 0
 
 
 @contextmanager

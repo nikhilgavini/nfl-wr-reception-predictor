@@ -150,6 +150,16 @@ def load_receivers(data_dir: Path, season: int, week: int, now: datetime) -> lis
     return [Receiver(**row) for row in rows.iter_rows(named=True)]
 
 
+def find_receiver(data_dir: Path, game_id: str, player_id: str, now: datetime) -> Receiver | None:
+    """Return one WR in one game, or None if there is no such pair."""
+    weeks = read_frame(data_dir, "SELECT season, week FROM games WHERE game_id = ?", [game_id])
+    for season, week in weeks.iter_rows():
+        for wr in load_receivers(data_dir, season, week, now):
+            if (wr.game_id, wr.player_id) == (game_id, player_id):
+                return wr
+    return None
+
+
 def load_game_log(data_dir: Path, player_id: str, before: datetime) -> list[PastGame]:
     """Return the WR's games that kicked off before ``before``, oldest first."""
     rows = read_frame(data_dir, GAME_LOG, [player_id, before])

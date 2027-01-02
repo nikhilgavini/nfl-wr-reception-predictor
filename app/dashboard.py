@@ -173,12 +173,12 @@ def line_entry(wr: Receiver, is_open: bool) -> float | None:
         unchanged = line is None or (line == active and source == "manual")
         if save.button("Save line", disabled=unchanged, width="stretch", key=f"save-{key}"):
             assert line is not None  # the button is disabled without one
-            notify(*actions.save_line(DATA_DIR, MODEL_DIR, wr, line))
+            notify(*actions.save_line(DATA_DIR, MODEL_DIR, wr, line).messages)
             st.rerun()
         if source == "manual" and remove.button(
             "Remove line", width="stretch", key=f"remove-{key}"
         ):
-            notify(*actions.remove_line(DATA_DIR, MODEL_DIR, wr))
+            notify(*actions.remove_line(DATA_DIR, MODEL_DIR, wr).messages)
             st.rerun()
         st.caption("A saved line sets the prediction that is graded after the game.")
     return line
@@ -399,7 +399,7 @@ def upload_section() -> None:
                 if file is None:
                     st.warning("Choose a file first.")
                 else:
-                    notify(*actions.import_csv(DATA_DIR, MODEL_DIR, file.getvalue()))
+                    notify(*actions.import_csv(DATA_DIR, MODEL_DIR, file.getvalue()).messages)
                     st.rerun()
 
 
