@@ -2,7 +2,7 @@
 
 v2 replaces the Streamlit page with a FastAPI + React app that runs all the time on a Jetson Orin Nano. Anyone on the home network can open it and sign in. The model, features and predictions stay the same. v1 is described in [PLAN.md](PLAN.md) and [SPEC.md](SPEC.md). Outputs are analytical estimates, not betting advice.
 
-_Status: phases 1 to 3 are done; see [STATUS.md](STATUS.md). Built from `main` only._
+_Status: phases 1 to 4 are done; see [STATUS.md](STATUS.md). Built from `main` only._
 
 ## Done when
 1. A phone or laptop on the home network opens the app by name, signs in, and does everything the v1 dashboard does.
@@ -62,12 +62,16 @@ Phone / laptop ──HTTP──> Jetson: one container
 
 Times are sent as UTC with a `Z` and shown in Eastern. A missing line stays `unpriced`. Every error is `{"detail": "one sentence"}`. TypeScript types are generated from the API's schema, and CI fails if they are out of date.
 
-To try it on the test copy:
+To try it on the test copy, build the pages and start the app, then open http://localhost:8000:
 
 ```powershell
+npm --prefix web ci
+npm --prefix web run build
 uv run --no-sync wr-props set-password
 uv run --no-sync --env-file .env wr-props serve --no-schedule --data-dir data/v2-test/data --model-dir data/v2-test/models
 ```
+
+After changing a route or response type, run `uv run --no-sync python scripts/export_openapi.py` and `npm --prefix web run types`. For live reloading, run `npm --prefix web run dev` next to the app.
 
 Without `--no-schedule` it also runs the scheduled updates. If one was missed while the app was off, it runs at startup.
 

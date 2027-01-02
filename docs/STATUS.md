@@ -3,8 +3,8 @@
 _Last updated: 2027-01-02. Update at the end of every session that changes the repo. Keep the top sections current; add new log entries at the top of the log._
 
 ## Now
-- **Current phase:** v2 phases 1 (clean up), 2 (prove the Jetson) and 3 (API) are done on the branch `dev/v2-enhancements`, and stay there until the phase 6 switch-over. v1 on `main` is still the live version
-- **Next action:** start phase 4, the React pages. Keep entering real lines before kickoff so that predictions can be graded
+- **Current phase:** v2 phases 1 (clean up), 2 (prove the Jetson), 3 (API) and 4 (React) are done on the branch `dev/v2-enhancements`, and stay there until the phase 6 switch-over. v1 on `main` is still the live version
+- **Next action:** start phase 5, deploy. First push phase 4 and check CI, which now has a `web` job. Keep entering real lines before kickoff so that predictions can be graded
 - **Scheduled updates:** on since 2026-12-31, through the Windows task `WR Props Daily` on the dev PC. It runs from this folder
 
 ## Phases
@@ -13,12 +13,16 @@ See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: 
 - [x] 1. Clean up
 - [x] 2. Prove the Jetson
 - [x] 3. API
-- [ ] 4. React
+- [x] 4. React
 - [ ] 5. Deploy
 - [ ] 6. Switch over
 
 ## Open questions and known issues
 - The Jetson cannot read this repo on GitHub: its SSH key is refused. Phase 2 sent the code over SSH instead. Phase 5 builds from a git tag there, so it needs a read-only deploy key or the same workaround.
+- `deploy/Dockerfile` does not build or contain the web pages yet. Phase 5 adds a Node stage and sets `WR_PROPS_WEB_DIR`.
+- The browser walkthrough was run by hand, not in CI. The plan wants a few browser tests there; that is left for phase 5.
+- The pages have been tried in Edge at phone size, not on a real phone.
+- `openapi-typescript`, which makes the TypeScript types, is in maintenance mode, and it holds TypeScript at 5.9. It runs only during development.
 - The API has not been run in the container or on the Jetson, and its memory use has not been measured. That is part of phase 5.
 - Updates now run inside the API process, because DuckDB lets only one process open the file. An update that crashes Python takes the app down until Docker restarts it. It is not retried before the next scheduled time.
 - Use `uv sync --inexact` on the dev PC to keep Playwright and pytest-xdist, which are in `.venv` but not in `uv.lock`. A plain `uv sync` or `uv remove` uninstalls them.
@@ -40,9 +44,16 @@ See [PLAN_V2.md](PLAN_V2.md) for scope and completion criteria. v1 is complete: 
 ## Session log
 Keep entries short, and drop ones that no longer matter. Full v1 entries are in git: `git show 52dd0ae:docs/STATUS.md`.
 
+### 2027-01-02: v2 phase 4, React
+- Added `web/`: sign-in, week list, receiver and track record pages, made for a phone first. `wr-props serve` serves the built files, and CI has a `web` job that also fails if the TypeScript types no longer match the API.
+- Looked at every page at 390 and 1280 pixels, in light and dark: nothing scrolls sideways, and the browser reported no errors.
+- Went through the parity checklist in Edge at 390 pixels, on a scratch copy of the data: filters, what-if, push chance, save, remove, CSV with a skipped row, a frozen game, a real refresh and signing out. This found that signing out did not show the sign-in page; fixed. `void`, off-season and a partial update do not occur in that data, so only the tests with made-up data cover them.
+- 216 Python tests, 13 frontend tests, `ruff`, `mypy`, ESLint and the TypeScript build passed on Windows. CI has not run on this yet.
+- The live database and models were not touched.
+
 ### 2027-01-02: v2 phase 3, API
 - Added `src/wr_props/api/` with every route in the plan, sign-in, the update job and the schedule, plus `wr-props serve` and `wr-props set-password`. New packages: FastAPI, Uvicorn and Argon2, and `httpx2` for tests. No package already in `uv.lock` changed version.
-- 215 tests, `ruff` and `mypy` passed on Windows with Python 3.12. They cover every route signed out, two refreshes at once giving one run, and lines saved by two clients at once. CI has not run on this yet.
+- 215 tests, `ruff` and `mypy` passed on Windows with Python 3.12. They cover every route signed out, two refreshes at once giving one run, and lines saved by two clients at once. CI passed 4 of 4 on draft pull request #6.
 - The real server on a scratch copy of the data did a real update in 5 s. A WR loaded in 0.2 s, a what-if took 0.25 s and a line change about 0.5 s.
 - `compare_outputs.py check` still matches v1.0.0 with a gap of 0.
 - The live database and models were not touched.

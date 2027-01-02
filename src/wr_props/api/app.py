@@ -1,5 +1,6 @@
 """Builds the web app and ties its parts to one database."""
 
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
@@ -11,10 +12,13 @@ from fastapi.responses import JSONResponse
 from wr_props.api.routes import router
 from wr_props.api.security import Guard, SignIn
 from wr_props.api.updates import Updater
+from wr_props.api.web import add_pages
 from wr_props.db import store
 from wr_props.scheduler.runner import run_scheduled
 from wr_props.services.weeks import load_weeks
 from wr_props.settings import PASSWORD_HASH_VARIABLE, Settings
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -70,6 +74,10 @@ def create_app(
             raise HTTPException(503, "The database does not answer.") from None
         return {"status": "ok"}
 
+    if settings.web_dir and (settings.web_dir / "index.html").is_file():
+        add_pages(app, settings.web_dir)
+    else:
+        logger.warning("no built pages in %s, so only the API is served", settings.web_dir)
     return app
 
 

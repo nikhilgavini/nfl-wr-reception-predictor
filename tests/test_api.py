@@ -466,3 +466,34 @@ def test_app_needs_a_password(data: Path, password_hash: str | None, problem: st
 def test_app_needs_data(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="wr-props ingest"):
         create_app(Settings(tmp_path, tmp_path, HASH))
+
+
+# Pages
+
+
+def test_built_pages_are_served_without_opening_the_api(data: Path, tmp_path: Path) -> None:
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("the page")
+    (web / "assets" / "app-1a2b.js").write_text("the script")
+    (tmp_path / "secret.txt").write_text("secret")
+    app = create_app(Settings(data, data, HASH, web), schedule=False)
+    with TestClient(app, headers=ORIGIN) as visitor:
+        for path in (
+            "/",
+            "/weeks/2026/17",
+            "/index.html",
+            "/..%2Fsecret.txt",
+            "/%2e%2e/secret.txt",
+        ):
+            response = visitor.get(path)
+            assert (response.status_code, response.text) == (200, "the page"), path
+            assert response.headers["Cache-Control"] == "no-cache"
+        script = visitor.get("/assets/app-1a2b.js")
+        assert script.text == "the script"
+        assert "immutable" in script.headers["Cache-Control"]
+        assert visitor.get("/assets/old.js").status_code == 404
+        assert visitor.get("/api/no-such-route").status_code == 401
+        visitor.post("/api/login", json={"password": PASSWORD})
+        assert visitor.get("/api/no-such-route").status_code == 404
+        assert visitor.get("/api/session").json() == {"signed_in": True}
